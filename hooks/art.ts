@@ -27,7 +27,8 @@ type Pose = {
   left?: Flipper
   step?: -1 | 0 | 1
   dx?: number
-  dy?: number
+  /** Mid-hop: the feet leave the floor. The body keeps its rows, as the band above the prompt cuts the one over the head. */
+  isUp?: boolean
   isSliding?: boolean
 }
 
@@ -77,9 +78,9 @@ function hum(grid: Grid, now: number): void {
 const waving = (since: number): Pose => ({ eye: '^', right: Math.floor(since / 220) % 2 ? 'up' : 'high' })
 
 function drawBody(grid: Grid, pose: Pose): void {
-  const { eye = '@', beak = 'V', right = 'down', left = 'down', step = 0, dx = 0, dy = 0 } = pose
+  const { eye = '@', beak = 'V', right = 'down', left = 'down', step = 0, dx = 0 } = pose
   const x = LEFT + dx
-  const y = HEADROOM + dy
+  const y = HEADROOM
   // A float shows the transcript through plain spaces: no-break ones keep the body solid.
   const solid = (text: string) => text.replaceAll('_', '\u00a0')
   if (pose.isSliding) {
@@ -100,8 +101,10 @@ function drawBody(grid: Grid, pose: Pose): void {
   put(grid, x + 5, y + 2, beak, GOLD, true)
   put(grid, x + 2, y + 3, solid('(_____)'), 'text')
   put(grid, x + 4, y + 3, '>o<', GOLD)
-  put(grid, x + 3 + step, y + 4, '^^', GOLD)
-  put(grid, x + 6 + step, y + 4, '^^', GOLD)
+  if (!pose.isUp) {
+    put(grid, x + 3 + step, y + 4, '^^', GOLD)
+    put(grid, x + 6 + step, y + 4, '^^', GOLD)
+  }
 
   if (right === 'down') put(grid, x + 1, y + 3, '/', 'text')
   else put(grid, x + 1, y + 2, '\\', 'text')
@@ -131,18 +134,18 @@ function perform(grid: Grid, now: number, { isWorking, act, petAt, activeAt }: S
       left: side > 0 ? 'high' : 'down',
       step: side,
       dx: side,
-      dy: beat % 4 === 2 ? -1 : 0,
+      isUp: beat % 4 === 2,
     }
   }
   if (petted >= 0 && petted < PET_MS) {
     fly(grid, burst(petted, 5, 110), '♥', 'error', 900, Math.floor(petAt) % 97)
     const isUp = Math.floor(petted / 200) % 2 === 0
-    return { eye: '^', dy: isUp ? -1 : 0, right: isUp ? 'up' : 'down', left: isUp ? 'up' : 'down' }
+    return { eye: '^', isUp, right: isUp ? 'up' : 'down', left: isUp ? 'up' : 'down' }
   }
   if (kind === 'error') {
     if (since < 400) {
       put(grid, 6, HEADROOM - 2, '!', 'error', true)
-      return { eye: 'O', dy: -1, right: 'up', left: 'up' }
+      return { eye: 'O', isUp: true, right: 'up', left: 'up' }
     }
     if (since < 1900) return { eye: 'x', isSliding: true, dx: since < 1100 ? 0 : 1 }
     return { eye: '-' }
