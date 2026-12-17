@@ -7,12 +7,10 @@ Pingo es un ejemplo con el funcionamiento básico. La idea es que lo uses tal cu
 > Rama `christmas`: versión navideña temporal, con gorro rojo. La versión normal está en `main`.
 
 ```
-     ▄▄●
-    ▟███▙
-    ~~~~~
+    ▗▟█▙●
+   (~~~~~)
    ( @ @ )
-   (  V  )
-  /( >o< )\
+  /(  V  )\
     ^^ ^^
   ♪ Pingo ♪
 ```

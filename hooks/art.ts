@@ -7,8 +7,6 @@ export const STAGE_COLUMNS = 14
 /** Rows above the head, where hearts and notes fly. */
 export const HEADROOM = 4
 const BODY_ROWS = 5
-/** The highest row the Christmas hat reaches, mid-hop: a bubble stands above it. */
-export const HAT_TOP = HEADROOM - 3
 /** Headroom, body and name. */
 export const STAGE_ROWS = HEADROOM + BODY_ROWS + 1
 
@@ -31,7 +29,8 @@ type Pose = {
   left?: Flipper
   step?: -1 | 0 | 1
   dx?: number
-  dy?: number
+  /** Mid-hop: the feet leave the floor. The body keeps its rows, as the band above the prompt cuts the one over the head. */
+  isUp?: boolean
   isSliding?: boolean
 }
 
@@ -82,16 +81,15 @@ const waving = (since: number): Pose => ({ eye: '^', right: Math.floor(since / 2
 
 /** The Christmas hat, its brim on row `y`. */
 function drawHat(grid: Grid, x: number, y: number): void {
-  put(grid, x + 1, y - 2, '▄▄', HAT_RED)
-  put(grid, x + 3, y - 2, '●', HAT_WHITE, true)
-  put(grid, x, y - 1, '▟███▙', HAT_RED)
+  put(grid, x, y - 1, '▗▟█▙', HAT_RED)
+  put(grid, x + 4, y - 1, '●', HAT_WHITE, true)
   put(grid, x, y, '~~~~~', HAT_WHITE, true)
 }
 
 function drawBody(grid: Grid, pose: Pose): void {
-  const { eye = '@', beak = 'V', right = 'down', left = 'down', step = 0, dx = 0, dy = 0 } = pose
+  const { eye = '@', beak = 'V', right = 'down', left = 'down', step = 0, dx = 0 } = pose
   const x = LEFT + dx
-  const y = HEADROOM + dy
+  const y = HEADROOM
   // A float shows the transcript through plain spaces: no-break ones keep the body solid.
   const solid = (text: string) => text.replaceAll('_', '\u00a0')
   if (pose.isSliding) {
@@ -106,15 +104,18 @@ function drawBody(grid: Grid, pose: Pose): void {
     drawHat(grid, x + 3, y + 2)
     return
   }
-  drawHat(grid, x + 3, y)
-  put(grid, x + 2, y + 1, solid('(_____)'), 'text')
-  put(grid, x + 4, y + 1, solid(`${eye}_${eye}`), 'text', true)
+  // No bow tie under the hat: the band above the prompt leaves five rows for all of it.
+  drawHat(grid, x + 3, y + 1)
+  put(grid, x + 2, y + 1, '(', 'text')
+  put(grid, x + 8, y + 1, ')', 'text')
   put(grid, x + 2, y + 2, solid('(_____)'), 'text')
-  put(grid, x + 5, y + 2, beak, GOLD, true)
+  put(grid, x + 4, y + 2, solid(`${eye}_${eye}`), 'text', true)
   put(grid, x + 2, y + 3, solid('(_____)'), 'text')
-  put(grid, x + 4, y + 3, '>o<', GOLD)
-  put(grid, x + 3 + step, y + 4, '^^', GOLD)
-  put(grid, x + 6 + step, y + 4, '^^', GOLD)
+  put(grid, x + 5, y + 3, beak, GOLD, true)
+  if (!pose.isUp) {
+    put(grid, x + 3 + step, y + 4, '^^', GOLD)
+    put(grid, x + 6 + step, y + 4, '^^', GOLD)
+  }
 
   if (right === 'down') put(grid, x + 1, y + 3, '/', 'text')
   else put(grid, x + 1, y + 2, '\\', 'text')
@@ -144,18 +145,18 @@ function perform(grid: Grid, now: number, { isWorking, act, petAt, activeAt }: S
       left: side > 0 ? 'high' : 'down',
       step: side,
       dx: side,
-      dy: beat % 4 === 2 ? -1 : 0,
+      isUp: beat % 4 === 2,
     }
   }
   if (petted >= 0 && petted < PET_MS) {
     fly(grid, burst(petted, 5, 110), '♥', 'error', 900, Math.floor(petAt) % 97)
     const isUp = Math.floor(petted / 200) % 2 === 0
-    return { eye: '^', dy: isUp ? -1 : 0, right: isUp ? 'up' : 'down', left: isUp ? 'up' : 'down' }
+    return { eye: '^', isUp, right: isUp ? 'up' : 'down', left: isUp ? 'up' : 'down' }
   }
   if (kind === 'error') {
     if (since < 400) {
-      put(grid, 11, HEADROOM - 2, '!', 'error', true)
-      return { eye: 'O', dy: -1, right: 'up', left: 'up' }
+      put(grid, 6, HEADROOM - 2, '!', 'error', true)
+      return { eye: 'O', isUp: true, right: 'up', left: 'up' }
     }
     if (since < 1900) return { eye: 'x', isSliding: true, dx: since < 1100 ? 0 : 1 }
     return { eye: '-' }
@@ -180,8 +181,8 @@ function perform(grid: Grid, now: number, { isWorking, act, petAt, activeAt }: S
   }
   if (now - Math.max(activeAt, petAt, act?.at ?? 0) > NAP_AFTER) {
     const count = Math.floor(now / 900) % 4
-    if (count > 0) put(grid, 10, HEADROOM - 1, 'z', 'inactive')
-    if (count > 1) put(grid, 11, HEADROOM - 2, 'z', 'inactive')
+    if (count > 0) put(grid, 8, HEADROOM - 1, 'z', 'inactive')
+    if (count > 1) put(grid, 10, HEADROOM - 2, 'z', 'inactive')
     if (count > 2) put(grid, 12, HEADROOM - 3, 'Z', 'inactive')
     return { eye: '-' }
   }
