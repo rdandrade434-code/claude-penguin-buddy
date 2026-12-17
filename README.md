@@ -1,6 +1,8 @@
 # penguin-buddy
 
-Pingo, un pingüino músico, torpe y sarcástico que vive junto al prompt de Claude Code. Es un mod independiente: no toca tu buddy oficial ni el binario de Claude Code.
+Pingo, un pingüino músico, torpe y sarcástico que vive junto al prompt de Claude Code. Es un mod independiente y no oficial: no toca tu buddy ni el binario de Claude Code.
+
+Pingo es un ejemplo con el funcionamiento básico. La idea es que lo uses tal cual o lo tomes como base para [crear el buddy que quieras](#crea-tu-propio-buddy).
 
 ```
     .---.
@@ -11,7 +13,7 @@ Pingo, un pingüino músico, torpe y sarcástico que vive junto al prompt de Cla
   ♪ Pingo ♪
 ```
 
-★★★★★ legendary, shiny · TORPEZA 97 · SARCASMO 88 · PACIENCIA 12 · DEBUGGING 64 · PESCADO 100 (decorativos)
+★★★★★ legendary, shiny · TORPEZA 97 · SARCASMO 88 · PACIENCIA 12 · DEBUGGING 64 · PESCADO 100 (decorativos: no cambian su comportamiento)
 
 ## Qué hace
 
@@ -42,13 +44,13 @@ Requisitos: Claude Code con soporte de mods y pantalla completa (`/tui fullscree
 }
 ```
 
-**Desde GitHub**, si el repositorio está publicado:
+**Desde GitHub**:
 
 ```
-/plugin install penguin-buddy --marketplace <owner>/<repo>
+/plugin install penguin-buddy --marketplace rdandrade434-code/claude-penguin-buddy
 ```
 
-Responde `y` para añadir el marketplace y elige el alcance de usuario. Si el repositorio es privado, antes hacen falta `gh auth login` y `gh auth setup-git`. Usa una sola de las dos formas.
+Responde `y` para añadir el marketplace y elige el alcance de usuario. Usa una sola de las dos formas.
 
 Después:
 
@@ -61,6 +63,8 @@ Después:
 | Comando | Efecto |
 | --- | --- |
 | `/pingo` | Tarjeta: stats, modo y gasto de IA de hoy |
+| `/pingo stats` | La misma tarjeta |
+| `/pingo stats pescado 50` | Cambia un stat, de 0 a 100 |
 | `/pingo gratis` | Chistes locales, cero tokens (**por defecto**) |
 | `/pingo ia` | Chistes con Haiku, gastan tokens |
 | `/pingo chiste` · `baila` · `canta` | A petición |
@@ -76,6 +80,19 @@ Las preferencias se guardan entre sesiones. Las respuestas de `/pingo` solo se m
 
 Los límites son las constantes `AI_*` al principio de `hooks/register.tsx`.
 
+## Crea tu propio buddy
+
+Haz un fork o copia la carpeta y cambia lo que quieras:
+
+| Para cambiar | Edita |
+| --- | --- |
+| Dibujo, colores, animaciones y nombre en pantalla | `hooks/art.ts` |
+| Frases | `hooks/jokes.ts` |
+| Stats iniciales, rareza, personalidad de la IA, límites de gasto y nombre del comando | `hooks/register.tsx` |
+| Clics, globo y tamaño | `hooks/pet.tsx` |
+
+Si también cambias el nombre del mod, usa el mismo en `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `types/index.d.ts`, `hooks/pingo.test.tsx` y el `atom` de `hooks/register.tsx`. También puedes pedirle a Claude Code que lo haga: «convierte a Pingo en un gato pirata».
+
 ## Desarrollo
 
 ```
@@ -83,11 +100,10 @@ claude plugin validate .
 claude plugin test .
 ```
 
-- `hooks/register.tsx`: eventos, comando `/pingo`, límites de IA
-- `hooks/pet.tsx`: animación, clics y globo
-- `hooks/art.ts`: los fotogramas, función pura del tiempo
-- `hooks/jokes.ts`: los chistes locales; añade los tuyos aquí
-
 ## Desinstalar
 
 Quita la ruta de `CLAUDE_CODE_PLUGIN_DIRS`, o `/plugin uninstall penguin-buddy` si lo instalaste desde GitHub.
+
+## Licencia
+
+[MIT](LICENSE)

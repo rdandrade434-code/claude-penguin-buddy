@@ -77,6 +77,16 @@ test('AI mode keeps its gap and daily cap, and turns off', async ($, on) => {
   expect(asked.length).toBe(21)
 })
 
+test('stats can be seen and changed, within 0 to 100', async ($, on) => {
+  world(on)
+  expect((await pingo($, 'stats')).text).toMatch(/PESCADO +█+ 100/)
+  expect((await pingo($, 'stats pescado 50')).text).toMatch(/PESCADO +█{5}░{5} +50/)
+  expect((await pingo($, 'stats pescado 101')).text).toMatch(/^Uso:/)
+  expect((await pingo($, 'stats __proto__ 5')).text).toMatch(/^Uso:/)
+  expect((await pingo($)).text).toMatch(/PESCADO +█{5}░{5} +50/)
+  expect((await pingo($)).text).toMatch(/TORPEZA +█+ +97/)
+})
+
 test('a click on the name dances, and on either surface hearts fly', async ($, on) => {
   world(on)
   for (const surface of ['terminal', 'desktop'] as const) {
