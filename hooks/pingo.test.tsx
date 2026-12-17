@@ -114,3 +114,13 @@ test('a reply becomes one short line', () => {
   expect(tidy('x'.repeat(500)).length).toBe(110)
   expect(Object.values(LINES).flat().every(line => line.length <= 110)).toBe(true)
 })
+
+test('a Pingo that fails costs neither the prompt nor the tool result', async ($, on) => {
+  on('clock.now', () => {
+    throw new Error('no clock')
+  })
+  on('prompt.submit', (_, e) => ({ text: `${e.text}!` }))
+  on('tool.call', () => ({ result: 'boom', isError: true }) as never)
+  expect(await $.prompt.submit({ text: 'hola' } as never)).toMatchObject({ text: 'hola!' })
+  expect(await $.tool.call({ tool: 'Bash', command: 'false' })).toMatchObject({ result: 'boom', isError: true })
+})
