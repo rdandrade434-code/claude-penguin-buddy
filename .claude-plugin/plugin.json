@@ -1,0 +1,9 @@
+{
+  "name": "penguin-buddy",
+  "version": "0.1.0",
+  "description": "Pingo, a clumsy musical penguin that lives beside the prompt",
+  "types": "./types/index.d.ts",
+  "author": {
+    "name": "rdandrade434-code"
+  }
+}

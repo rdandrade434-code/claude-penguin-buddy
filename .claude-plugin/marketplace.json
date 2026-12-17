@@ -1,0 +1,13 @@
+{
+  "name": "penguin-buddy-marketplace",
+  "owner": {
+    "name": "rdandrade434-code"
+  },
+  "plugins": [
+    {
+      "name": "penguin-buddy",
+      "source": "./"
+    }
+  ],
+  "description": "Pingo, a musical penguin for the Claude Code prompt"
+}

@@ -1,0 +1,116 @@
+import { expect, mock, test } from 'claude-code/testing'
+import type { On } from 'claude-code'
+
+import { draw, STAGE_COLUMNS, toText } from './art'
+import { LINES, tidy } from './jokes'
+
+const HOUR = 3_600_000
+const NOON = Date.UTC(2026, 11, 17, 17)
+
+const BESIDE = {
+  plugin: 'penguin-buddy',
+  component: 'BesidePrompt',
+  requestId: 'beside',
+  props: { maxColumns: 40, floatRows: 20, floatColumns: 60, isWorking: false, view: {} },
+} as const
+
+/** The engine beneath the mod, with a model that counts its calls. */
+function world(on: On) {
+  const asked: { maxTokens?: number }[] = []
+  mock.store(on)
+  const clock = mock.clock(on, { now: NOON })
+  on('command.register', () => ({ value: { command: 'pingo' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('model.complete', (_, e) => {
+    asked.push(e)
+    return {
+      value: {
+        isAnswered: true,
+        text: '"Chiste\nfresco"',
+        usage: { input_tokens: 200, output_tokens: 20, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+        model: 'haiku',
+      },
+    } as never
+  })
+  return { asked, clock }
+}
+
+const turn = { answer: 'ok', durationMs: 5000, isAborted: false, turnId: 't', reason: 'answer' } as const
+const pingo = ($: any, args = ''): Promise<{ text?: string }> =>
+  $.command.run({ command: 'pingo', args })
+
+test('free by default: no joke ever calls the model', async ($, on) => {
+  const { asked, clock } = world(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  for (let index = 0; index < 5; index++) {
+    await $.turn.complete(turn)
+    await clock.advance(HOUR)
+  }
+  await pingo($, 'chiste')
+  expect(asked.length).toBe(0)
+  expect((await pingo($)).text).toMatch(/gratis, sin tokens/)
+})
+
+test('AI mode keeps its gap and daily cap, and turns off', async ($, on) => {
+  const { asked, clock } = world(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await pingo($, 'ia')
+
+  await $.turn.complete(turn)
+  await clock.advance(1)
+  await $.turn.complete(turn)
+  await clock.advance(1)
+  expect(asked.length).toBe(1)
+  expect(asked[0]?.maxTokens).toBe(80)
+
+  for (let index = 0; index < 30; index++) await pingo($, 'chiste')
+  expect(asked.length).toBe(20)
+  expect((await pingo($)).text).toMatch(/20\/20 llamadas · 4400 tokens/)
+
+  await clock.advance(24 * HOUR)
+  expect((await pingo($, 'chiste')).text).toBe('Chiste fresco')
+  await pingo($, 'gratis')
+  await clock.advance(HOUR)
+  await $.turn.complete(turn)
+  await clock.advance(1)
+  expect(asked.length).toBe(21)
+})
+
+test('a click on the name dances, and on either surface hearts fly', async ($, on) => {
+  world(on)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...BESIDE, surface })
+    await ui.resize({ columns: 34, rows: 17 })
+    expect((await ui.find({ in: 'pingo', type: 'Text', text: /Pingo/ }))?.text).toMatch(/♪ Pingo ♪/)
+    expect(await ui.find({ in: 'pingo', type: 'Text', text: /♥/ })).toBe(undefined)
+    await ui.pointer({ type: 'down', x: 26, y: 16, button: 'left' })
+    expect((await ui.find({ in: 'pingo', type: 'Text', text: /♥/ }))?.text).toMatch(/♥/)
+    await ui.unmount()
+  }
+})
+
+test('hidden, the cell is given up', async ($, on) => {
+  world(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await pingo($, 'fuera')
+  const ui = await $.ui.mount({ ...BESIDE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /Pingo/ })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('idle, Pingo waves its right flipper once a cycle', () => {
+  const start = 24_000 * 70_000
+  const frames = Array.from({ length: 240 }, (_, index) =>
+    toText(draw(start + index * 100, { isWorking: false, act: null, petAt: 0, activeAt: start })),
+  )
+  expect(frames.some(frame => frame.includes('\\ ( ^ ^ )'))).toBe(true)
+  expect(frames.some(frame => /[♪♫♬][^]*\.---\./.test(frame))).toBe(true)
+  expect(frames.every(frame => frame.split('\n').every(row => row.length <= STAGE_COLUMNS))).toBe(true)
+})
+
+test('a reply becomes one short line', () => {
+  expect(tidy('"hola\n\tmundo\u001b"')).toBe('hola mundo')
+  expect(tidy('x'.repeat(500)).length).toBe(110)
+  expect(Object.values(LINES).flat().every(line => line.length <= 110)).toBe(true)
+})
