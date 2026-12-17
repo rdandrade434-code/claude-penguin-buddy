@@ -4,8 +4,12 @@ Pingo, un pingüino músico, torpe y sarcástico que vive junto al prompt de Cla
 
 Pingo es un ejemplo con el funcionamiento básico. La idea es que lo uses tal cual o lo tomes como base para [crear el buddy que quieras](#crea-tu-propio-buddy).
 
+> Rama `christmas`: versión navideña temporal, con gorro rojo. La versión normal está en `main`.
+
 ```
-    .---.
+     ▄▄●
+    ▟███▙
+    ~~~~~
    ( @ @ )
    (  V  )
   /( >o< )\

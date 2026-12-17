@@ -7,11 +7,15 @@ export const STAGE_COLUMNS = 14
 /** Rows above the head, where hearts and notes fly. */
 export const HEADROOM = 4
 const BODY_ROWS = 5
+/** The highest row the Christmas hat reaches, mid-hop: a bubble stands above it. */
+export const HAT_TOP = HEADROOM - 3
 /** Headroom, body and name. */
 export const STAGE_ROWS = HEADROOM + BODY_ROWS + 1
 
 /** The colour of the legendary tier. */
 export const GOLD = 'warning'
+const HAT_RED = '#d42426'
+const HAT_WHITE = '#ffffff'
 const LEFT = 1
 const NAP_AFTER = 5 * 60_000
 const IDLE_CYCLE = 24_000
@@ -76,6 +80,14 @@ function hum(grid: Grid, now: number): void {
 
 const waving = (since: number): Pose => ({ eye: '^', right: Math.floor(since / 220) % 2 ? 'up' : 'high' })
 
+/** The Christmas hat, its brim on row `y`. */
+function drawHat(grid: Grid, x: number, y: number): void {
+  put(grid, x + 1, y - 2, '▄▄', HAT_RED)
+  put(grid, x + 3, y - 2, '●', HAT_WHITE, true)
+  put(grid, x, y - 1, '▟███▙', HAT_RED)
+  put(grid, x, y, '~~~~~', HAT_WHITE, true)
+}
+
 function drawBody(grid: Grid, pose: Pose): void {
   const { eye = '@', beak = 'V', right = 'down', left = 'down', step = 0, dx = 0, dy = 0 } = pose
   const x = LEFT + dx
@@ -91,9 +103,10 @@ function drawBody(grid: Grid, pose: Pose): void {
     put(grid, x + 8, y + 3, solid('_'), 'text')
     put(grid, x + 10, y + 3, '=', GOLD, true)
     put(grid, x + 2, y + 4, "'------'", 'text')
+    drawHat(grid, x + 3, y + 2)
     return
   }
-  put(grid, x + 3, y, '.---.', 'text')
+  drawHat(grid, x + 3, y)
   put(grid, x + 2, y + 1, solid('(_____)'), 'text')
   put(grid, x + 4, y + 1, solid(`${eye}_${eye}`), 'text', true)
   put(grid, x + 2, y + 2, solid('(_____)'), 'text')
@@ -141,7 +154,7 @@ function perform(grid: Grid, now: number, { isWorking, act, petAt, activeAt }: S
   }
   if (kind === 'error') {
     if (since < 400) {
-      put(grid, 6, HEADROOM - 2, '!', 'error', true)
+      put(grid, 11, HEADROOM - 2, '!', 'error', true)
       return { eye: 'O', dy: -1, right: 'up', left: 'up' }
     }
     if (since < 1900) return { eye: 'x', isSliding: true, dx: since < 1100 ? 0 : 1 }
@@ -167,8 +180,8 @@ function perform(grid: Grid, now: number, { isWorking, act, petAt, activeAt }: S
   }
   if (now - Math.max(activeAt, petAt, act?.at ?? 0) > NAP_AFTER) {
     const count = Math.floor(now / 900) % 4
-    if (count > 0) put(grid, 8, HEADROOM - 1, 'z', 'inactive')
-    if (count > 1) put(grid, 10, HEADROOM - 2, 'z', 'inactive')
+    if (count > 0) put(grid, 10, HEADROOM - 1, 'z', 'inactive')
+    if (count > 1) put(grid, 11, HEADROOM - 2, 'z', 'inactive')
     if (count > 2) put(grid, 12, HEADROOM - 3, 'Z', 'inactive')
     return { eye: '-' }
   }

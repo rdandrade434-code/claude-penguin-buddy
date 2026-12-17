@@ -115,7 +115,7 @@ test('idle, Pingo waves its right flipper once a cycle', () => {
     toText(draw(start + index * 100, { isWorking: false, act: null, petAt: 0, activeAt: start })),
   )
   expect(frames.some(frame => frame.includes('\\ ( ^ ^ )'))).toBe(true)
-  expect(frames.some(frame => /[♪♫♬][^]*\.---\./.test(frame))).toBe(true)
+  expect(frames.some(frame => /[♪♫♬][^]*~~~~~/.test(frame))).toBe(true)
   expect(frames.every(frame => frame.split('\n').every(row => row.length <= STAGE_COLUMNS))).toBe(true)
 })
 

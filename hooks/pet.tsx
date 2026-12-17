@@ -1,7 +1,7 @@
 import type { ClientSurface, RenderElement } from 'claude-code'
 
 import type { Stage } from '../types'
-import { type Cell, draw, GOLD, type Grid, HEADROOM, STAGE_ROWS } from './art'
+import { type Cell, draw, GOLD, type Grid, HAT_TOP, STAGE_ROWS } from './art'
 
 export type PetProps = Omit<Stage, 'isHidden'> & { isWorking: boolean }
 
@@ -43,7 +43,7 @@ function listen(surface: ClientSurface<State>, state: State): void {
     const fromFoot = (surface.rows || PET_ROWS) - 1 - event.y
     const isOnName = event.type !== 'leave' && fromFoot === 0
     if (event.type === 'down') {
-      if (fromFoot > STAGE_ROWS - HEADROOM) {
+      if (fromFoot >= STAGE_ROWS - HAT_TOP) {
         state.hushed = state.props.line?.at ?? 0
       } else {
         // The name starts the dance; the body, a hop. Both bring hearts.
@@ -78,7 +78,7 @@ export default function Pet(props: PetProps, surface: ClientSurface<State>): Ren
   state.shown = JSON.stringify(frame)
   const { grid, line } = frame
 
-  const rows = grid.slice(line ? HEADROOM - 1 : 0).map(row => {
+  const rows = grid.slice(line ? HAT_TOP : 0).map(row => {
     const runs: { text: string; cell: Cell }[] = []
     for (const cell of row) {
       const last = runs.at(-1)
