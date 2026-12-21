@@ -13,7 +13,8 @@ export const STAGE_ROWS = HEADROOM + BODY_ROWS + 1
 /** The colour of the legendary tier. */
 export const GOLD = 'warning'
 const HAT_RED = '#d42426'
-const HAT_WHITE = '#ffffff'
+// The theme's text colour: white on dark themes, dark on light ones, so the brim never vanishes.
+const HAT_WHITE = 'text'
 const LEFT = 1
 const NAP_AFTER = 5 * 60_000
 const IDLE_CYCLE = 24_000
