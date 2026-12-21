@@ -10,8 +10,11 @@ export type Stage = {
   activeAt: number
 }
 
+/** The settings menu: `note` is what its last change said; `at` redraws it. */
+export type Menu = { note: string; at: number }
+
 declare module 'claude-code' {
   interface PluginState {
-    'penguin-buddy': { stage: Stage }
+    'penguin-buddy': { stage: Stage; menu: Menu }
   }
 }

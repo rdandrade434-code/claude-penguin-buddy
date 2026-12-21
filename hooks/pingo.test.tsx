@@ -136,3 +136,31 @@ test('a Pingo that fails costs neither the prompt nor the tool result', async ($
   expect(await $.prompt.submit({ text: 'hola' } as never)).toMatchObject({ text: 'hola!' })
   expect(await $.tool.call({ tool: 'Bash', command: 'false' })).toMatchObject({ result: 'boom', isError: true })
 })
+
+test('/pingo opens a menu where every setting changes in place', async ($, on) => {
+  const { asked } = world(on)
+  const opened: unknown[] = []
+  on('ui.open', (_, e) => {
+    opened.push(e)
+    return { value: { isPlaced: true } }
+  })
+  on('ui.close', () => ({ value: undefined }))
+  on('vcs.diff', () => ({ base: 'HEAD', files: [] }))
+  await $.session.start({ cwd: 'C:/work/shop', surface: 'terminal', isInteractive: true } as never)
+  expect((await pingo($, '')).text).toBe('Menú de Pingo abierto.')
+  expect(opened).toMatchObject([{ id: 'pingo', focus: true, closeOnEscape: true }])
+
+  const ui = await $.ui.mount({ plugin: 'penguin-buddy', component: 'Pane', requestId: 'pingo', surface: 'terminal', props: {} } as never)
+  await ui.select({ key: 'jokes', value: 'ia' })
+  await ui.select({ key: 'advisor', value: 'advisor on' })
+  await ui.select({ key: 'model', value: 'advisor opus' })
+  expect((await ui.find({ type: 'Text', text: /usará opus/ }))?.text).toMatch(/opus/)
+  await ui.select({ key: 'stat-PESCADO', value: 'stats pescado 40' })
+  expect(await ui.find({ type: 'Text', text: 'PESCADO: 40' })).toBeTruthy()
+  const shown = (await pingo($, 'stats')).text
+  expect(shown).toMatch(/Chistes: IA/)
+  expect(shown).toMatch(/encendido aquí \(opus\)/)
+  expect(shown).toMatch(/PESCADO.* 40/)
+  expect(asked.length).toBe(0)
+  await ui.unmount()
+})

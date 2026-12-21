@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Act, Stage } from '../types'
+import type { Act, Menu, Stage } from '../types'
 import {
   ADVISOR_MODELS,
   type AdvisorModel,
@@ -215,6 +215,7 @@ const card = async ($: EngineInterface) => {
     `IA hoy:  ${usage.calls}/${AI_CALLS_A_DAY} llamadas · ${usage.tokens} tokens`,
     `Advisor: ${advisor.projects[key] ? `encendido aquí (${advisor.model})` : 'apagado aquí'} · ${costLine(ledger)}`,
     '',
+    '/pingo                    menú para cambiarlo todo',
     '/pingo stats pescado 50   cambiar un stat (0 a 100)',
     '/pingo advisor            consejos útiles sobre tu proyecto',
     '/pingo tip                el último consejo',
@@ -224,6 +225,35 @@ const card = async ($: EngineInterface) => {
     '/pingo fuera | ven        esconderlo o no',
   ].join('\n')
 }
+
+const MENU = 'pingo'
+const menu = atom({ plugin: 'penguin-buddy', key: 'menu' } as const, { note: '', at: 0 } as Menu)
+let isInteractive = false
+
+/** The settings menu, a dialog like /config; false where it cannot open (headless, a test), and the card is shown instead. */
+const openMenu = async ($: EngineInterface): Promise<boolean> => {
+  if (!isInteractive) return false
+  await update($, menu, () => ({ note: '', at: 0 }))
+  const opened = await $.ui
+    .open({ id: MENU, title: 'Pingo', focus: true, closeOnEscape: true, holdToasts: true, rows: 24 })
+    .catch(() => ({ isPlaced: false }))
+  return opened.isPlaced
+}
+
+/** A change made in the menu: the same words as the command, so both stay one behaviour. */
+const choose = async ($: EngineInterface, words: string) => {
+  // Pingo can write in the prompt only once the dialog is gone.
+  if (words === 'tip aplicar') await $.ui.close({ id: MENU })
+  const said = await answer($, words)
+  const [, stat, value] = words.split(' ')
+  const note = words.startsWith('stats ') ? `${stat?.toUpperCase()}: ${value}` : (said.split('\n')[0] ?? '')
+  await update($, menu, () => ({ note, at: Date.now() }))
+}
+
+const steps = (value: number) =>
+  [...new Set([...Array.from({ length: 11 }, (_, index) => index * 10), value])]
+    .sort((a, b) => a - b)
+    .map(step => ({ value: String(step), label: String(step) }))
 
 /** Changes one stat and shows the card, or just shows it where none is named. */
 const setStat = async ($: EngineInterface, name: string, value: string): Promise<string> => {
@@ -240,7 +270,7 @@ const answer = async ($: EngineInterface, args: string): Promise<string> => {
   const [word = '', name = '', value = ''] = args.split(/\s+/)
   switch (word) {
     case '':
-      return card($)
+      return (await openMenu($)) ? 'Menú de Pingo abierto.' : card($)
     case 'advisor':
       return advisorAnswer($, name)
     case 'tip':
@@ -298,6 +328,7 @@ export const register: Register = on => {
       description: 'Pingo, tu pingüino: chistes, baile, canto y consejos de tu proyecto',
       argumentHint: '[advisor|tip|stats|ia|gratis|chiste|baila|canta|silencio|habla|fuera|ven]',
     })
+    isInteractive = e.isInteractive
     if (!e.isInteractive) return result
     const { isHidden, isQuiet } = await prefsOf($)
     await show($, { isHidden, activeAt: await $.clock.now() })
@@ -366,6 +397,70 @@ export const register: Register = on => {
             props={{ ...shown, isWorking: e.props.isWorking }}
           />
         </Box>
+      </Box>
+    )
+  })
+
+  on('ui.render', { component: 'Pane', requestId: MENU }, async ($, e) => {
+    const { Box, Text, Select, Button } = $.ui.resolve(e)
+    const { note } = await read($, menu)
+    const { isAi, isQuiet, isHidden, stats } = await prefsOf($)
+    const { key } = await projectOf($)
+    const advisor = await settingsOf($)
+    const now = await $.clock.now()
+    const { ledger } = await ledgerOf($, now)
+    const { usage } = await usageOf($, now)
+    const tip = (await tipsOf($, key))[0]
+    const project = key.split(/[\\/]/).filter(Boolean).pop() ?? key
+    const pickOf = (name: string, label: string, value: string, options: [string, string][], isFirst = false) => (
+      <Select
+        key={name}
+        label={label.padEnd(16)}
+        value={value}
+        options={options.map(([words, text]) => ({ value: words, label: text }))}
+        onSelect={words => choose($, words)}
+        {...(isFirst && { autoFocus: true as const })}
+      />
+    )
+    return (
+      <Box flexDirection="column" paddingX={1}>
+        <Text bold color="warning">♪ Pingo ♪  ★★★★★ legendary penguin ✦ shiny</Text>
+        <Text dimColor>↑↓ o Tab para moverte · Enter para cambiar · Esc para salir. Cada cambio se guarda al momento.</Text>
+        <Text dimColor>Proyecto: {project}</Text>
+        {pickOf('jokes', 'Chistes', isQuiet ? 'silencio' : isAi ? 'ia' : 'gratis', [['gratis', 'Gratis (0 tokens)'], ['ia', 'IA con Haiku'], ['silencio', 'En silencio']], true)}
+        {pickOf('shown', 'Visible', isHidden ? 'fuera' : 'ven', [['ven', 'Sí'], ['fuera', 'Escondido']])}
+        {pickOf('advisor', 'Advisor aquí', advisor.projects[key] ? 'advisor on' : 'advisor off', [['advisor off', 'Apagado'], ['advisor on', 'Encendido']])}
+        {pickOf('model', 'Modelo advisor', `advisor ${advisor.model}`, [['advisor sonnet', 'Sonnet (recomendado)'], ['advisor opus', 'Opus (más fino, gasta más)'], ['advisor haiku', 'Haiku (barato)']])}
+        <Text> </Text>
+        {STATS.map(([name, initial]) => {
+          const value = stats?.[name] ?? initial
+          return (
+            <Select
+              key={`stat-${name}`}
+              label={name.padEnd(16)}
+              value={`stats ${name.toLowerCase()} ${value}`}
+              options={steps(value).map(step => ({ value: `stats ${name.toLowerCase()} ${step.value}`, label: step.label }))}
+              onSelect={words => choose($, words)}
+            />
+          )
+        })}
+        <Text> </Text>
+        <Text dimColor>Chistes IA hoy: {usage.calls}/{AI_CALLS_A_DAY} · Advisor: {costLine(ledger)}</Text>
+        {tip ? (
+          <Text wrap="truncate-end">💡 {tip.title}</Text>
+        ) : (
+          <Text dimColor>Aún no hay consejos en este proyecto.</Text>
+        )}
+        <Text> </Text>
+        <Box flexDirection="row" gap={1} flexWrap="wrap">
+          <Button key="now" label="Revisar ahora" onPress={() => choose($, 'advisor ahora')} />
+          {tip && <Button key="apply" label="Tip a mi prompt" onPress={() => choose($, 'tip aplicar')} />}
+          <Button key="joke" label="Chiste" onPress={() => choose($, 'chiste')} />
+          <Button key="dance" label="Baila" onPress={() => choose($, 'baila')} />
+          <Button key="sing" label="Canta" onPress={() => choose($, 'canta')} />
+          <Button key="done" label="Listo" variant="primary" onPress={() => $.ui.close({ id: MENU })} />
+        </Box>
+        {note && <Text color="success" wrap="truncate-end">{note}</Text>}
       </Box>
     )
   })
