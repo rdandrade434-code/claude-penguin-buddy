@@ -2,6 +2,21 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Act, Stage } from '../types'
+import {
+  ADVISOR_MODELS,
+  type AdvisorModel,
+  AUTO_GAP_MS,
+  costLine,
+  describe,
+  ledgerOf,
+  noteEdit,
+  projectOf,
+  review,
+  setSettings,
+  settingsOf,
+  TIPS_A_DAY,
+  tipsOf,
+} from './advisor'
 import { STAGE_COLUMNS } from './art'
 import { pick, tidy, type Topic } from './jokes'
 import { PET_COLUMNS, PET_ROWS } from './pet'
@@ -15,6 +30,7 @@ const EXCERPT = 300
 const LINE_GAP_MS = 3 * 60_000
 const ERROR_GAP_MS = 30_000
 const LONG_TURN_MS = 2 * 60_000
+const TIP_MS = 90_000
 
 const PERSONA = `Eres Pingo, un pingüino músico, torpe y sarcástico que vive junto al prompt de un programador.
 Responde SOLO con una frase en español, graciosa y con cariño, de 12 palabras como máximo, sin comillas, emojis ni explicaciones.
@@ -61,15 +77,88 @@ async function usageOf($: EngineInterface, now: number): Promise<{ usage: Usage;
 
 // Module state: starts over on a reload, which costs at most one line said too soon.
 let asked = ''
+let lastAnswer = ''
 let lastLine = ''
 let lastLineAt = 0
 let lastErrorAt = 0
 
-const say = async ($: EngineInterface, text: string, kind?: Act) => {
+const say = async ($: EngineInterface, text: string, kind?: Act, ms?: number) => {
   const at = await $.clock.now()
   lastLine = text
   lastLineAt = at
-  await show($, { line: { text, at }, ...(kind && { act: { kind, at } }) })
+  await show($, { line: { text, at, ...(ms && { ms }) }, ...(kind && { act: { kind, at } }) })
+}
+
+const ASKED_OUTCOME = {
+  silent: 'Revisé y no veo nada importante que decirte. ¡Buen trabajo!',
+  empty: 'No encontré cambios ni una petición que revisar.',
+  spent: `Ya di los ${TIPS_A_DAY} consejos de hoy. Mañana sigo.`,
+  failed: 'No pude terminar la revisión. Prueba otra vez en un rato.',
+  unusable: 'Revisé, pero el consejo no citaba tu código y lo descarté. Prueba otra vez.',
+  busy: 'Ya estoy revisando, un momento.',
+  off: 'El advisor está apagado en este proyecto: /pingo advisor on',
+} as const
+
+/** A review in the background: a tip is said and kept; asked for, any other outcome is said too. */
+const advise = async ($: EngineInterface, isAsked: boolean) => {
+  const outcome = await review($, { asked, answer: lastAnswer }, isAsked)
+  if (outcome.kind === 'tip') return say($, `Tip: ${outcome.tip.title} · /pingo tip`, 'wave', TIP_MS)
+  if (isAsked) await say($, ASKED_OUTCOME[outcome.kind], undefined, outcome.kind === 'silent' ? TIP_MS : undefined)
+}
+
+const projectName = (key: string) => key.split(/[\\/]/).filter(Boolean).pop() ?? key
+
+const advisorAnswer = async ($: EngineInterface, word: string): Promise<string> => {
+  const { key } = await projectOf($)
+  const name = projectName(key)
+  if (word === 'on') {
+    await setSettings($, now => ({ ...now, projects: { ...now.projects, [key]: true } }))
+    return [
+      `Advisor encendido en ${name}. Solo en este proyecto: en los demás sigue apagado.`,
+      `Revisa al final de cada turno que cambie algo: como mucho 1 consejo cada ${AUTO_GAP_MS / 60_000} min y ${TIPS_A_DAY} al día entre todos tus proyectos. Si no ve nada importante, se calla.`,
+      'Envía a Anthropic los cambios sin commitear, tu último mensaje y tus CLAUDE.md; nunca .env, claves ni lockfiles, y tapa lo que parezca un secreto.',
+      'Revisión inmediata: /pingo advisor ahora · Apagar: /pingo advisor off',
+    ].join('\n')
+  }
+  if (word === 'off') {
+    await setSettings($, now => {
+      const { [key]: _, ...rest } = now.projects
+      return { ...now, projects: rest }
+    })
+    return `Advisor apagado en ${name}: no se envía nada de este proyecto.`
+  }
+  if (ADVISOR_MODELS.includes(word as AdvisorModel)) {
+    await setSettings($, now => ({ ...now, model: word as AdvisorModel }))
+    return `El advisor usará ${word} en todos los proyectos donde esté encendido.`
+  }
+  const { projects, model } = await settingsOf($)
+  if (word === 'ahora') {
+    if (!projects[key]) return ASKED_OUTCOME.off
+    $.clock.after(0, () => advise($, true))
+    return `Revisando ${name} con ${model}… el consejo aparecerá en el globo y en /pingo tip.`
+  }
+  if (word) return 'Uso: /pingo advisor [on|off|ahora|sonnet|opus|haiku]'
+  const { ledger } = await ledgerOf($, await $.clock.now())
+  return [
+    `Advisor en ${name}: ${projects[key] ? 'encendido' : 'apagado'} · modelo ${model}`,
+    `Consejos ${costLine(ledger)}`,
+    `Encendido en: ${Object.keys(projects).map(projectName).join(', ') || 'ningún proyecto'}`,
+    '',
+    '/pingo advisor on | off       en este proyecto',
+    '/pingo advisor ahora          revisar ya',
+    '/pingo advisor sonnet | opus | haiku',
+    '/pingo tip [aplicar]          el último consejo',
+  ].join('\n')
+}
+
+const tipAnswer = async ($: EngineInterface, word: string): Promise<string> => {
+  const { key } = await projectOf($)
+  const tip = (await tipsOf($, key))[0]
+  if (!tip) return 'Aún no tengo consejos para este proyecto. Prueba /pingo advisor ahora'
+  if (word !== 'aplicar') return `${describe(tip)}\n\n/pingo tip aplicar → lo dejo escrito en tu prompt para que decidas si enviarlo`
+  const text = `Pingo sugiere revisar esto${tip.file ? ` en ${tip.file}` : ''}: ${tip.title}. ${tip.why} Arreglo propuesto: ${tip.fix} Si no aplica, explícame por qué.`
+  const { isFilled } = await $.prompt.fill({ text, mode: 'insert' })
+  return isFilled ? 'Lo dejé en tu prompt. Revísalo y pulsa Enter si quieres que Claude lo aplique.' : text
 }
 
 /** A line from Haiku, or undefined where the day's calls are spent, it is too soon or no answer came. */
@@ -108,6 +197,9 @@ const remark = async ($: EngineInterface, topic: Topic, situation: string, answe
 
 const card = async ($: EngineInterface) => {
   const { isAi, isQuiet, isHidden, stats } = await prefsOf($)
+  const { key } = await projectOf($)
+  const advisor = await settingsOf($)
+  const { ledger } = await ledgerOf($, await $.clock.now())
   const { usage } = await usageOf($, await $.clock.now())
   const bars = STATS.map(([name, initial]) => {
     const value = stats?.[name] ?? initial
@@ -121,8 +213,11 @@ const card = async ($: EngineInterface) => {
     '',
     `Chistes: ${isQuiet ? 'en silencio' : isAi ? 'IA (Haiku)' : 'gratis, sin tokens'}${isHidden ? ' · escondido' : ''}`,
     `IA hoy:  ${usage.calls}/${AI_CALLS_A_DAY} llamadas · ${usage.tokens} tokens`,
+    `Advisor: ${advisor.projects[key] ? `encendido aquí (${advisor.model})` : 'apagado aquí'} · ${costLine(ledger)}`,
     '',
     '/pingo stats pescado 50   cambiar un stat (0 a 100)',
+    '/pingo advisor            consejos útiles sobre tu proyecto',
+    '/pingo tip                el último consejo',
     '/pingo ia | gratis        gastar tokens o no',
     '/pingo chiste | baila | canta',
     '/pingo silencio | habla   callarlo o no',
@@ -146,6 +241,10 @@ const answer = async ($: EngineInterface, args: string): Promise<string> => {
   switch (word) {
     case '':
       return card($)
+    case 'advisor':
+      return advisorAnswer($, name)
+    case 'tip':
+      return tipAnswer($, name)
     case 'stats':
       return setStat($, name, value)
     case 'ia':
@@ -196,8 +295,8 @@ export const register: Register = on => {
     const result = await next(e)
     await $.command.register({
       name: 'pingo',
-      description: 'Pingo, tu pingüino: tarjeta, chistes gratis o con IA, baile y canto',
-      argumentHint: '[stats|ia|gratis|chiste|baila|canta|silencio|habla|fuera|ven]',
+      description: 'Pingo, tu pingüino: chistes, baile, canto y consejos de tu proyecto',
+      argumentHint: '[advisor|tip|stats|ia|gratis|chiste|baila|canta|silencio|habla|fuera|ven]',
     })
     if (!e.isInteractive) return result
     const { isHidden, isQuiet } = await prefsOf($)
@@ -214,6 +313,7 @@ export const register: Register = on => {
 
   on('tool.call', async ($, e, next) => {
     const ran = await next(e)
+    if (!ran.isError && !e.agentId && /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(e.tool)) noteEdit((e as { file_path?: unknown }).file_path)
     if (ran.isError && !e.agentId) {
       const at = await $.clock.now()
       if (at - lastErrorAt >= ERROR_GAP_MS) {
@@ -236,7 +336,9 @@ export const register: Register = on => {
         ? 'El turno murió por un error.'
         : `Claude terminó un turno de ${Math.round(e.durationMs / 1000)} segundos.`
     // Its own dispatch, so the end of the turn never waits for a joke.
+    lastAnswer = e.answer
     $.clock.after(0, () => remark($, topic, situation, e.answer))
+    if (topic !== 'error') $.clock.after(0, () => advise($, false))
     return result
   })
 

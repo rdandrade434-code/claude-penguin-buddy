@@ -72,12 +72,31 @@ Después:
 | `/pingo chiste` · `baila` · `canta` | A petición |
 | `/pingo silencio` · `habla` | Callarlo o no |
 | `/pingo fuera` · `ven` | Esconderlo o no |
+| `/pingo advisor` | Estado del advisor en este proyecto y lo que gasta |
+| `/pingo advisor on` · `off` | Encenderlo o apagarlo **en este proyecto** |
+| `/pingo advisor ahora` | Revisar ya, sin esperar |
+| `/pingo advisor sonnet` · `opus` · `haiku` | Modelo del advisor (por defecto `sonnet`) |
+| `/pingo tip` | El último consejo completo: archivo, por qué y arreglo |
+| `/pingo tip aplicar` | Lo deja escrito en tu prompt, sin enviarlo |
 
 Las preferencias se guardan entre sesiones. Las respuestas de `/pingo` solo se muestran en pantalla: no entran en la conversación con el modelo.
+
+## Advisor
+
+Pingo también puede revisar lo que acaba de cambiar en tu proyecto y darte **un** consejo concreto: seguridad, errores, rendimiento, accesibilidad y UX, diseño o simplicidad, en ese orden de prioridad.
+
+- **Apagado por defecto y por proyecto.** Se enciende con `/pingo advisor on` dentro del repositorio; en los demás proyectos sigue apagado. El modelo y el tope diario valen para todos.
+- **Cuándo revisa:** al terminar un turno en que algo cambió (el diff de git; fuera de git, los archivos que Claude editó en la sesión). Como mucho uno cada 15 min y 10 al día entre todas tus sesiones y proyectos.
+- **Qué recibe el modelo:** los cambios sin commitear, tu último mensaje, el final de la respuesta de Claude, el `CLAUDE.md` del proyecto y el tuyo, y los títulos de consejos anteriores para no repetirse. Nunca `.env`, claves, certificados, lockfiles, binarios ni `node_modules`/`vendor`/`dist`; y tapa lo que parezca un secreto.
+- **Calidad:** debe citar una línea real de lo que vio; si no puede, el consejo se descarta. Si no hay nada importante, se calla. No da consejos genéricos.
+- **Gasto:** cada revisión cuenta para tus límites. `/pingo advisor` muestra cuánto movió tu ventana de 5 h y de 7 días por consejo, medido en tu propia cuenta.
+
+Los límites son las constantes al principio de `hooks/advisor.ts`.
 
 ## Tokens y privacidad
 
 - **Gratis**: ninguna llamada al modelo; nada sale de tu equipo.
+- **Advisor**: ver la sección anterior; solo en los proyectos donde lo enciendas.
 - **IA**: al terminar un turno o fallar una herramienta, como mucho una llamada cada 10 min y 20 al día entre todas las sesiones, con respuestas de 80 tokens como máximo. `/pingo chiste` no espera los 10 min, pero cuenta para las 20. Cada llamada automática envía a Anthropic hasta 300 caracteres de tu último mensaje y 300 de la respuesta de Claude, y cuenta como uso tuyo.
 
 Los límites son las constantes `AI_*` al principio de `hooks/register.tsx`.

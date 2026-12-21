@@ -21,6 +21,8 @@ function world(on: On) {
   const clock = mock.clock(on, { now: NOON })
   on('command.register', () => ({ value: { command: 'pingo' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.cwd', () => ({ value: 'C:/work/shop' }))
+  on('vcs.detect', () => null)
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('model.complete', (_, e) => {
     asked.push(e)
