@@ -50,15 +50,13 @@ const PAST_TIPS = 12
 const SKIPPED =
   /(^|[\\/])(\.env[^\\/]*|\.npmrc|\.pypirc|\.netrc|\.htpasswd|id_[a-z0-9]+|[^\\/]*(secret|credential|password)[^\\/]*|[^\\/]+\.(pem|key|p12|pfx|crt|cer|keystore|jks|tfvars|tfstate|kdbx|lock|map|min\.js|min\.css|sql|csv|tsv|log|sqlite3?|db|dump|bak|har|xlsx?|png|jpe?g|gif|webp|ico|svg|pdf|zip|gz|woff2?|ttf|mp[34])|package-lock\.json|pnpm-lock\.yaml|composer\.lock)$|(^|[\\/])(node_modules|vendor|dist|build|\.git|\.next|coverage|\.ssh|\.aws|\.claude)[\\/]/i
 const SECRET =
-  /(sk-ant-[\w-]{10,}|sk-[\w-]{20,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[\w-]{10,}|AIza[\w-]{30,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$))/g
-const ASSIGNED =
-  /((?:pass(?:word|wd)?|secret|token|api[_-]?key|private[_-]?key|client[_-]?secret|auth)\w*["']?\s*(?:=>|[:=])\s*)(["'`])[^"'`\n]{4,}\2/gi
-
+  /(sk-ant-[\w-]{10,}|sk-[\w-]{20,}|[sr]k_(?:live|test)_\w{16,}|glpat-[\w-]{20,}|(?:Bearer|Basic)\s+[\w.~+/=-]{12,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[\w-]{10,}|AIza[\w-]{30,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$))/g
+// The name of a secret: `DB_PASSWORD`, `client_secret`, `STRIPE_KEY`, `$key`, `auth_token`, `AUTH_SALT`.
+const NAME = String.raw`(?:pass(?:word|wd)?|secret|token|auth|salt|(?:\b|[_-])key\b)\w*`
+// `token = "x"`, `'password' => 'x'`, and `define('AUTH_KEY', 'x')`: a name, then its quoted value.
+const ASSIGNED = new RegExp(`(${NAME}["']?\\s*(?:=>|[:=,])\\s*)(["'\`])[^"'\`\\n]{4,}\\2`, 'gi')
 // An unquoted value (`DB_PASSWORD=hunter2`, `password: hunter2`) up to the end of its line, not code like `password = input('password')`.
-const BARE =
-  /((?:pass(?:word|wd)?|secret|token|api[_-]?key|private[_-]?key|client[_-]?secret)\w*\s*[:=]\s*)[^\s'"`()[\]{},;$]{4,}(?=\s*(?:[#;,]|$))/gim
-// `define('DB_PASSWORD', 'x')`, `config('AUTH_KEY', "x")`: a quoted name of a secret, then its quoted value.
-const NAMED = /((['"])\w*(?:pass(?:word|wd)?|secret|token|key|salt)\w*\2\s*,\s*)(['"])[^'"\n]{4,}\3/gi
+const BARE = new RegExp(`(${NAME}\\s*[:=]\\s*)[^\\s'"\`()[\\]{},;]{4,}(?=\\s*(?:[#;,]|$))`, 'gim')
 // `scheme://user:password@host`
 const LOGIN = /(\b[a-z][\w+.-]*:\/\/)[^\s:/@]+:[^\s/@]+@/gi
 const EMAIL = /\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g
@@ -68,7 +66,6 @@ export const redact = (text: string) =>
   text
     .replace(SECRET, '[secreto oculto]')
     .replace(ASSIGNED, '$1$2[oculto]$2')
-    .replace(NAMED, '$1$3[oculto]$3')
     .replace(BARE, '$1[oculto]')
     .replace(LOGIN, '$1[oculto]@')
     .replace(EMAIL, '[correo]')
@@ -171,8 +168,17 @@ async function readText($: EngineInterface, path: string, limit: number): Promis
 
 type Source = { path: string; text: string }
 
+/** A path to compare: forward slashes, no `.` or `..` steps, lower case. */
+export function folded(path: string): string {
+  const parts: string[] = []
+  for (const part of path.replace(/\\/g, '/').split('/')) {
+    if (part === '..') parts.pop()
+    else if (part !== '.') parts.push(part)
+  }
+  return parts.join('/').replace(/\/+$/, '').toLowerCase()
+}
+
 /** What changed: the diff against what is checked out; asked, else against where the branch left the mainline. */
-const folded = (path: string) => path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 
 async function changesOf($: EngineInterface, key: string, copy: VcsWorkingCopy | null, isAsked: boolean): Promise<Source[]> {
   if (!copy) {
@@ -204,8 +210,10 @@ function pack(sources: readonly Source[]): { files: Source[]; omitted: string[] 
   for (const { path, text } of [...sources].sort((a, b) => a.text.length - b.text.length)) {
     if (left < 400) omitted.push(path)
     else {
-      const cut = text.slice(0, Math.min(FILE_CHARS, left))
-      files.push({ path, text: redact(cut) + (cut.length < text.length ? '\n[…recortado]' : '') })
+      // Hidden before the cut, so no secret is sent half shown.
+      const whole = redact(text)
+      const cut = whole.slice(0, Math.min(FILE_CHARS, left))
+      files.push({ path, text: cut + (cut.length < whole.length ? '\n[…recortado]' : '') })
       left -= cut.length
     }
   }
@@ -247,6 +255,9 @@ function parse(text: string, material: string): Tip | 'silent' | 'unusable' {
     : 'unusable'
 }
 
+/** Material can never close the tags it is packed in. */
+const fence = (text: string) => text.replace(/<\/?(?:changes|file|notes|request|answer|past|project)\b/gi, match => match.replace('<', '‹'))
+
 const pointsOf = (limits: readonly { kind: string; percentUsed: number }[], kind: string) =>
   limits.find(limit => limit.kind === kind)?.percentUsed
 
@@ -278,14 +289,14 @@ export async function review($: EngineInterface, talk: { asked: string; answer: 
     reviewed.set(key, fingerprint)
 
     const past = await tipsOf($, key)
-    const request = redact(talk.asked.slice(0, TALK_CHARS))
-    const answer = redact(talk.answer.slice(-TALK_CHARS))
+    const request = fence(redact(talk.asked).slice(0, TALK_CHARS))
+    const answer = fence(redact(talk.answer).slice(-TALK_CHARS))
     const prompt = [
       `<project>${key.split(/[\\/]/).pop()}${copy?.branch ? ` · ${copy.branch}` : ''}${copy ? '' : ' (no git: files Claude edited this session)'}</project>`,
       `<notes>\n${await notesOf($, copy?.root ?? key)}\n</notes>`,
       `<request>\n${request}\n</request>`,
       `<answer>\n${answer}\n</answer>`,
-      `<changes>\n${files.map(file => `<file path="${file.path}">\n${file.text}\n</file>`).join('\n')}${omitted.length ? `\nNot shown: ${omitted.join(', ')}` : ''}\n</changes>`,
+      `<changes>\n${files.map(file => `<file path=${JSON.stringify(file.path)}>\n${fence(file.text)}\n</file>`).join('\n')}${omitted.length ? `\nNot shown: ${omitted.join(', ')}` : ''}\n</changes>`,
       `<past>\n${past.map(tip => `- ${tip.title}`).join('\n')}\n</past>`,
     ].join('\n\n')
 
@@ -312,17 +323,25 @@ export async function review($: EngineInterface, talk: { asked: string; answer: 
     }
     const five = moved('five_hour')
     const seven = moved('seven_day')
-    const { ledger: spent } = await ledgerOf($, now)
-    await $.store.set('advisorLedger', {
-      ...spent,
-      tokens: spent.tokens + tokens,
-      usd: spent.usd + Math.max(0, (after.cost?.usd ?? 0) - (before.cost?.usd ?? 0)),
-      ...(five !== undefined && {
-        fiveHour: spent.fiveHour + five,
-        sevenDay: spent.sevenDay + (seven ?? 0),
-        measured: spent.measured + 1,
-      }),
-    })
+    // What it cost, on today's ledger as it stands now; another session's write wins once, then we retry.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { ledger: spent, version: held } = await ledgerOf($, await $.clock.now())
+      const written = await $.store.set(
+        'advisorLedger',
+        {
+          ...spent,
+          tokens: spent.tokens + tokens,
+          usd: spent.usd + Math.max(0, (after.cost?.usd ?? 0) - (before.cost?.usd ?? 0)),
+          ...(five !== undefined && {
+            fiveHour: spent.fiveHour + five,
+            sevenDay: spent.sevenDay + (seven ?? 0),
+            measured: spent.measured + 1,
+          }),
+        },
+        { ifVersion: held },
+      )
+      if (written.isSet) break
+    }
 
     if (!reply.isAnswered) return { kind: 'failed' }
     const material = squash([request, answer, ...files.map(file => file.text)].join('\n'))
