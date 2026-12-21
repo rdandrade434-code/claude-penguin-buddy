@@ -19,7 +19,7 @@ import {
 } from './advisor'
 import { STAGE_COLUMNS } from './art'
 import { pick, tidy, type Topic } from './jokes'
-import { PET_COLUMNS, PET_ROWS } from './pet'
+import { type Choice, PET_COLUMNS, PET_ROWS } from './pet'
 
 // What the AI mode may spend, over every session of the day together.
 const AI_CALLS_A_DAY = 20
@@ -89,6 +89,10 @@ const say = async ($: EngineInterface, text: string, kind?: Act, ms?: number) =>
   await show($, { line: { text, at, ...(ms && { ms }) }, ...(kind && { act: { kind, at } }) })
 }
 
+/** A line in the chat for the person alone: the model never reads it. */
+const toChat = ($: EngineInterface, text: string) =>
+  $.session.append({ message: { type: 'system', content: [{ type: 'text', text: `🐧 Pingo: ${text}` }] } }).catch(() => undefined)
+
 const ASKED_OUTCOME = {
   silent: 'Revisé y no veo nada importante que decirte. ¡Buen trabajo!',
   empty: 'No encontré cambios ni una petición que revisar.',
@@ -102,7 +106,11 @@ const ASKED_OUTCOME = {
 /** A review in the background: a tip is said and kept; asked for, any other outcome is said too. */
 const advise = async ($: EngineInterface, isAsked: boolean) => {
   const outcome = await review($, { asked, answer: lastAnswer }, isAsked)
-  if (outcome.kind === 'tip') return say($, `Tip: ${outcome.tip.title} · /pingo tip`, 'wave', TIP_MS)
+  if (outcome.kind === 'tip') {
+    // Asked for, the whole tip goes to the chat too, where it can be read at leisure.
+    if (isAsked) await toChat($, describe(outcome.tip))
+    return say($, `Tip: ${outcome.tip.title} · /pingo tip`, 'wave', TIP_MS)
+  }
   if (isAsked) await say($, ASKED_OUTCOME[outcome.kind], undefined, outcome.kind === 'silent' ? TIP_MS : undefined)
 }
 
@@ -245,13 +253,15 @@ const choose = async ($: EngineInterface, words: string) => {
   // Pingo can write in the prompt only once the dialog is gone.
   if (words === 'tip aplicar') await $.ui.close({ id: MENU })
   const said = await answer($, words)
+  // A song or a joke asked for from a menu goes to the chat too; the typed command already prints it.
+  if (words === 'canta' || words === 'chiste') await toChat($, said)
   const [, stat, value] = words.split(' ')
   const note = words.startsWith('stats ') ? `${stat?.toUpperCase()}: ${value}` : (said.split('\n')[0] ?? '')
   await update($, menu, () => ({ note, at: Date.now() }))
 }
 
 const steps = (value: number) =>
-  [...new Set([...Array.from({ length: 11 }, (_, index) => index * 10), value])]
+  [...new Set([...Array.from({ length: 6 }, (_, index) => index * 20), value])]
     .sort((a, b) => a - b)
     .map(step => ({ value: String(step), label: String(step) }))
 
@@ -374,6 +384,11 @@ export const register: Register = on => {
   })
 
   on('ui.message', async ($, e, next) => {
+    const { choice } = (e.data ?? {}) as { choice?: Choice }
+    if (choice === 'menu') await openMenu($)
+    // Off the settings menu, what the review says goes in Pingo's bubble.
+    else if (choice === 'consejo') await say($, (await answer($, 'advisor ahora')).split('\n')[0] ?? '', 'wave')
+    else if (choice && choice !== 'cerrar') await choose($, choice)
     if ((e.data as { isPetted?: boolean } | null)?.isPetted) {
       await show($, { activeAt: await $.clock.now() })
       if (!(await prefsOf($)).isQuiet && Math.random() < 0.4) await say($, pick('pet', lastLine))
