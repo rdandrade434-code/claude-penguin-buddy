@@ -1,16 +1,18 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Act, Menu, Stage } from '../types'
+import type { Act, Stage } from '../types'
 import {
   ADVISOR_MODELS,
   type AdvisorModel,
   AUTO_GAP_MS,
   costLine,
   describe,
+  folded,
   ledgerOf,
   noteEdit,
   projectOf,
+  redact,
   review,
   setSettings,
   settingsOf,
@@ -19,7 +21,7 @@ import {
 } from './advisor'
 import { STAGE_COLUMNS } from './art'
 import { pick, tidy, type Topic } from './jokes'
-import { type Choice, PET_COLUMNS, PET_ROWS } from './pet'
+import { CHOICES, PET_COLUMNS, PET_ROWS } from './pet'
 
 // What the AI mode may spend, over every session of the day together.
 const AI_CALLS_A_DAY = 20
@@ -122,6 +124,11 @@ const advisorAnswer = async ($: EngineInterface, word: string): Promise<string> 
   const { key } = await projectOf($)
   const name = projectName(key)
   if (word === 'on') {
+    // Outside git the project is the session's folder: never your whole home folder or a drive.
+    const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'))
+    if (folded(key) === folded(home ?? '\0') || /^([a-z]:)?$/.test(folded(key))) {
+      return `No enciendo el advisor en ${key}: es tu carpeta personal o la raíz del disco, y enviaría cualquier archivo que Claude edite. Abre Claude Code dentro del proyecto.`
+    }
     await setSettings($, now => ({ ...now, projects: { ...now.projects, [key]: true } }))
     return [
       `Advisor encendido en ${name}. Solo en este proyecto: en los demás sigue apagado.`,
@@ -197,7 +204,7 @@ const askModel = async ($: EngineInterface, situation: string, excerpt: string, 
 const remark = async ($: EngineInterface, topic: Topic, situation: string, answer = '') => {
   const { isAi, isQuiet, isHidden } = await prefsOf($)
   if (isQuiet || isHidden) return
-  const excerpt = `Usuario: ${asked.slice(0, EXCERPT)}\nClaude: ${answer.slice(-EXCERPT)}`
+  const excerpt = redact(`Usuario: ${asked.slice(0, EXCERPT)}\nClaude: ${answer.slice(-EXCERPT)}`)
   const smart = isAi ? await askModel($, situation, excerpt, false) : undefined
   if (smart) return say($, smart)
   if ((await $.clock.now()) - lastLineAt >= LINE_GAP_MS && Math.random() < 0.5) {
@@ -237,13 +244,11 @@ const card = async ($: EngineInterface) => {
 }
 
 const MENU = 'pingo'
-const menu = atom({ plugin: 'penguin-buddy', key: 'menu' } as const, { note: '', at: 0 } as Menu)
 let isInteractive = false
 
 /** The settings menu, a dialog like /config; false where it cannot open (headless, a test), and the card is shown instead. */
 const openMenu = async ($: EngineInterface): Promise<boolean> => {
   if (!isInteractive) return false
-  await update($, menu, () => ({ note: '', at: 0 }))
   const opened = await $.ui
     .open({ id: MENU, title: 'Pingo', focus: true, closeOnEscape: true, holdToasts: true, rows: 24 })
     .catch(() => ({ isPlaced: false }))
@@ -255,11 +260,11 @@ const choose = async ($: EngineInterface, words: string) => {
   // Pingo can write in the prompt only once the dialog is gone.
   if (words === 'tip aplicar') await $.ui.close({ id: MENU })
   const said = await answer($, words)
-  // A song or a joke asked for from a menu goes to the chat too; the typed command already prints it.
-  if (words === 'canta' || words === 'chiste') await toChat($, said)
-  const [, stat, value] = words.split(' ')
-  const note = words.startsWith('stats ') ? `${stat?.toUpperCase()}: ${value}` : (said.split('\n')[0] ?? '')
-  await update($, menu, () => ({ note, at: Date.now() }))
+  // Songs, jokes and what turning the advisor on sends go to the chat; the menu's own values show the rest.
+  if (words === 'canta' || words === 'chiste' || words === 'advisor on') await toChat($, said)
+  else if (words !== 'baila' && !words.startsWith('stats ')) await say($, said.split('\n')[0] ?? '')
+  // The menu shows the new usage and tip lines too.
+  await $.ui.invalidate('ui.render')
 }
 
 const steps = (value: number) =>
@@ -386,7 +391,9 @@ export const register: Register = on => {
   })
 
   on('ui.message', async ($, e, next) => {
-    const { choice } = (e.data ?? {}) as { choice?: Choice }
+    // Only the words of Pingo's own menu: anything else a message carries is ignored.
+    const asked = (e.data as { choice?: unknown } | null)?.choice
+    const choice = CHOICES.flat().find(([word]) => word === asked)?.[0]
     if (choice === 'menu') await openMenu($)
     // Off the settings menu, what the review says goes in Pingo's bubble.
     else if (choice === 'consejo') await say($, (await answer($, 'advisor ahora')).split('\n')[0] ?? '', 'wave')
@@ -420,7 +427,6 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: MENU }, async ($, e) => {
     const { Box, Text, Select, Button } = $.ui.resolve(e)
-    const { note } = await read($, menu)
     const { isAi, isQuiet, isHidden, stats } = await prefsOf($)
     const { key } = await projectOf($)
     const advisor = await settingsOf($)
@@ -477,7 +483,6 @@ export const register: Register = on => {
           <Button key="sing" label="Canta" onPress={() => choose($, 'canta')} />
           <Button key="done" label="Listo" variant="primary" onPress={() => $.ui.close({ id: MENU })} />
         </Box>
-        {note && <Text color="success" wrap="truncate-end">{note}</Text>}
       </Box>
     )
   })

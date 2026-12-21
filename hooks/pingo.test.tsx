@@ -168,6 +168,12 @@ test('/pingo opens a menu where every setting changes in place', async ($, on) =
   })
   on('ui.close', () => ({ value: undefined }))
   on('vcs.diff', () => ({ base: 'HEAD', files: [] }))
+  on('env.get', () => ({ value: undefined }))
+  const chat: string[] = []
+  on('session.append', (_, e, next) => {
+    chat.push(JSON.stringify(e.message))
+    return next(e)
+  })
   await $.session.start({ cwd: 'C:/work/shop', surface: 'terminal', isInteractive: true } as never)
   expect((await pingo($, '')).text).toBe('Menú de Pingo abierto.')
   expect(opened).toMatchObject([{ id: 'pingo', focus: true, closeOnEscape: true }])
@@ -175,10 +181,10 @@ test('/pingo opens a menu where every setting changes in place', async ($, on) =
   const ui = await $.ui.mount({ plugin: 'penguin-buddy', component: 'Pane', requestId: 'pingo', surface: 'terminal', props: {} } as never)
   await ui.select({ key: 'jokes', value: 'ia' })
   await ui.select({ key: 'advisor', value: 'advisor on' })
+  // Turned on from the menu, what it sends is still said, in the chat.
+  expect(chat.join()).toMatch(/Envía a Anthropic/)
   await ui.select({ key: 'model', value: 'advisor opus' })
-  expect((await ui.find({ type: 'Text', text: /usará opus/ }))?.text).toMatch(/opus/)
   await ui.select({ key: 'stat-PESCADO', value: 'stats pescado 40' })
-  expect(await ui.find({ type: 'Text', text: 'PESCADO: 40' })).toBeTruthy()
   const shown = (await pingo($, 'stats')).text
   expect(shown).toMatch(/Chistes: IA/)
   expect(shown).toMatch(/encendido aquí \(opus\)/)

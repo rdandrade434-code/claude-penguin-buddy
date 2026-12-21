@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { redact } from './advisor'
+import { folded, redact } from './advisor'
 
 const NOON = Date.UTC(2026, 11, 21, 17)
 const MINUTE = 60_000
@@ -148,6 +148,11 @@ test('secrets are hidden', () => {
   expect(redact('mysql://root:hunter22@db:3306/app · ana.perez@example.com')).toBe('mysql://[oculto]@db:3306/app · [correo]')
   expect(redact(`const token = "abc123xyz"; key=${FAKE_KEY}`)).toBe('const token = "[oculto]"; key=[secreto oculto]')
   expect(redact("'password' => 'hunter22'")).toBe("'password' => '[oculto]'")
+  const stripe = ['sk', 'live', 'x'.repeat(24)].join('_')
+  expect(redact(`STRIPE_KEY=${stripe}\n$key = 'AbCdEf0123456789';`)).toBe("STRIPE_KEY=[secreto oculto]\n$key = '[oculto]';")
+  expect(redact("curl -H 'Authorization: Bearer abcd1234efgh5678'")).toBe("curl -H 'Authorization: [secreto oculto]'")
+  expect(redact('DB_PASSWORD=p4ss$word')).toBe('DB_PASSWORD=[oculto]')
+  expect(folded('C:\\work\\shop\\..\\other/./x')).toBe('c:/work/other/x')
 })
 
 test('outside git, only files Claude edited inside the project are sent', async ($, on) => {
@@ -163,4 +168,10 @@ test('outside git, only files Claude edited inside the project are sent', async 
   expect(asked[0]?.model).toBe('haiku')
   expect(asked[0]?.prompt).toMatch(/todo\.md/)
   expect(asked[0]?.prompt).not.toMatch(/settings\.json|notes-old|Users/)
+})
+
+test('never on at the root of a drive', async ($, on) => {
+  world(on, [], 'C:/', {}, false)
+  expect((await pingo($, 'advisor on')).text).toMatch(/No enciendo/)
+  expect((await pingo($, 'advisor')).text).toMatch(/apagado/)
 })

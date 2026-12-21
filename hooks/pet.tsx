@@ -1,7 +1,7 @@
 import type { Beneath, ClientSurface, RenderElement } from 'claude-code'
 
 import type { Stage } from '../types'
-import { type Cell, draw, GOLD, type Grid, HEADROOM, STAGE_ROWS } from './art'
+import { type Cell, draw, GOLD, type Grid, HEADROOM, STAGE_COLUMNS, STAGE_ROWS } from './art'
 
 export type PetProps = Omit<Stage, 'isHidden'> & { isWorking: boolean }
 
@@ -36,7 +36,11 @@ type State = {
   menuAt: number
   hovered: Choice | undefined
   spots: Spot[]
+  /** The column where the bubble starts; clicks left of it are not Pingo's. */
+  bubbleX: number
 }
+
+const isOpen = (state: State) => state.menuAt > 0 && Date.now() - state.menuAt < MENU_MS
 
 type Frame = { grid: Grid; line: string | undefined; isMenuOpen: boolean; hovered: Choice | undefined; beneath: readonly Beneath[] }
 
@@ -52,7 +56,7 @@ function frameOf(surface: ClientSurface<State>, state: State): Frame {
       state.isHovered,
     ),
     line: line && line.at !== state.hushed && now - line.at < (line.ms ?? LINE_MS) ? line.text : undefined,
-    isMenuOpen: state.menuAt > 0 && now - state.menuAt < MENU_MS,
+    isMenuOpen: isOpen(state),
     hovered: state.hovered,
     beneath: surface.beneath,
   }
@@ -61,8 +65,10 @@ function frameOf(surface: ClientSurface<State>, state: State): Frame {
 function listen(surface: ClientSurface<State>, state: State): void {
   surface.onPointer(event => {
     const fromFoot = (surface.rows || PET_ROWS) - 1 - event.y
-    const isOnName = event.type !== 'leave' && fromFoot === 0
-    const spot = state.menuAt
+    // Only Pingo's own columns count: the rest of the region lies over the prompt and the chat.
+    const isOnPingo = event.x >= (surface.columns || PET_COLUMNS) - STAGE_COLUMNS
+    const isOnName = event.type !== 'leave' && fromFoot === 0 && isOnPingo
+    const spot = isOpen(state)
       ? state.spots.find(one => one.y === event.y && event.x >= one.x && event.x < one.x + one.width)
       : undefined
     if (event.type === 'down') {
@@ -71,10 +77,10 @@ function listen(surface: ClientSurface<State>, state: State): void {
         if (spot.choice !== 'cerrar') surface.post({ choice: spot.choice })
       } else if (isOnName) {
         // The name opens a small menu of what Pingo can do; a second click closes it.
-        state.menuAt = state.menuAt ? 0 : Date.now()
+        state.menuAt = isOpen(state) ? 0 : Date.now()
       } else if (fromFoot > STAGE_ROWS - HEADROOM) {
-        state.hushed = state.props.line?.at ?? 0
-      } else {
+        if (event.x >= state.bubbleX) state.hushed = state.props.line?.at ?? 0
+      } else if (isOnPingo) {
         // The body: a hop and hearts.
         state.petAt = Date.now()
         surface.post({ isPetted: true })
@@ -128,6 +134,7 @@ export default function Pet(props: PetProps, surface: ClientSurface<State>): Ren
     menuAt: 0,
     hovered: undefined,
     spots: [],
+    bubbleX: PET_COLUMNS,
   }
   state.props = props
   if (!surface.state) {
@@ -182,6 +189,7 @@ export default function Pet(props: PetProps, surface: ClientSurface<State>): Ren
   }
   const lines = line ? wrap(line, LINE_COLUMNS) : []
   const bubbleWidth = Math.max(0, ...lines.map(text => text.length)) + 4
+  state.bubbleX = line ? width - bubbleWidth : width
   const bubbleGap = line ? top - 1 - lift(surface.beneath, top - 1, lines.length + 2, width - bubbleWidth) : 0
 
   return (
