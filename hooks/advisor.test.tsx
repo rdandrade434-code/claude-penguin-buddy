@@ -5,10 +5,12 @@ import { redact } from './advisor'
 
 const NOON = Date.UTC(2026, 11, 21, 17)
 const MINUTE = 60_000
+// A key-shaped fake, built in parts so no scanner takes it for a real one.
+const FAKE_KEY = ['sk', 'ant', 'api03', 'x'.repeat(24)].join('-')
 const PATCH = `@@ -1,3 +1,4 @@
  $id = $_GET['id'];
 +$rows = $db->query("SELECT * FROM users WHERE id = $id");
-+$apiKey = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz";
++$apiKey = "${FAKE_KEY}";
  return $rows;`
 
 type Reply = Record<string, unknown>
@@ -19,7 +21,7 @@ const tip = (evidence: string, title = 'Consulta SQL con datos del usuario sin p
   file: 'app/users.php',
   evidence,
   title,
-  why: 'Un id como 1 OR 1=1 devuelve todos los usuarios.',
+  why: `Un id como 1 OR 1=1 devuelve todos los usuarios. ${'Detalle largo. '.repeat(12)}fin del porqué`,
   fix: 'Usa una consulta preparada con ? y bind del id.',
 })
 
@@ -89,10 +91,12 @@ test('a tip quotes the change, keeps secrets and .env out, and is measured on th
   expect(asked.length).toBe(1)
   expect(asked[0]?.model).toBe('sonnet')
   expect(asked[0]?.prompt).toMatch(/SELECT \* FROM users/)
-  expect(asked[0]?.prompt).not.toMatch(/sk-ant-api03|hunter2|\.env/)
+  expect(asked[0]?.prompt).not.toContain(FAKE_KEY)
+  expect(asked[0]?.prompt).not.toMatch(/hunter2|\.env/)
   const shown = (await pingo($, 'tip')).text
   expect(shown).toMatch(/Consulta SQL con datos del usuario/)
   expect(shown).toMatch(/seguridad · prioridad alta · app\/users\.php/)
+  expect(shown).toMatch(/fin del porqué/)
   expect((await pingo($, 'advisor')).text).toMatch(/hoy 1\/10 · ≈0\.4% de tus 5h/)
 })
 
@@ -138,6 +142,6 @@ test('another project stays off', async ($, on) => {
 })
 
 test('secrets are hidden', () => {
-  expect(redact('const token = "abc123xyz"; key=sk-ant-api03-zzzzzzzzzzzzzzzz')).toBe('const token = "[oculto]"; key=[secreto oculto]')
+  expect(redact(`const token = "abc123xyz"; key=${FAKE_KEY}`)).toBe('const token = "[oculto]"; key=[secreto oculto]')
   expect(redact("'password' => 'hunter22'")).toBe("'password' => '[oculto]'")
 })

@@ -66,10 +66,10 @@ export function pick(topic: Topic, last?: string): string {
 }
 
 /** A model's reply as one short line, with nothing a drawing would refuse. */
-export function tidy(text: string): string {
+export function tidy(text: string, max = 110): string {
   const line = text
     .replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ')
     .trim()
     .replace(/^["'«“\s]+|["'»”\s]+$/g, '')
-  return line.length > 110 ? `${line.slice(0, 109)}…` : line
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line
 }

@@ -34,7 +34,7 @@ type Ledger = {
 
 export type Outcome =
   | { kind: 'tip'; tip: Tip }
-  | { kind: 'silent' | 'off' | 'spent' | 'busy' | 'empty' | 'failed' }
+  | { kind: 'silent' | 'off' | 'spent' | 'busy' | 'empty' | 'failed' | 'unusable' }
 
 // What the advisor may spend. The cap and the gap hold across every session and project.
 export const TIPS_A_DAY = 10
@@ -200,17 +200,19 @@ async function notesOf($: EngineInterface, root: string): Promise<string> {
   return redact([own && `Project rules:\n${own}`, mine && `The person's own rules:\n${mine}`].filter(Boolean).join('\n\n'))
 }
 
-function parse(text: string, material: string): Tip | undefined {
+/** The tip, `silent` where the model had none, `unusable` where its answer cannot be trusted. */
+function parse(text: string, material: string): Tip | 'silent' | 'unusable' {
   let found: Record<string, unknown>
   try {
     found = JSON.parse(text)
   } catch {
-    return undefined
+    return 'unusable'
   }
-  const field = (key: string, max: number) => (typeof found[key] === 'string' ? tidy(found[key] as string).slice(0, max) : '')
-  const evidence = field('evidence', 200).replace(/^[+-]\s?/, '')
+  if (found.hasTip !== true) return 'silent'
+  const field = (key: string, max: number) => (typeof found[key] === 'string' ? tidy(found[key] as string, max) : '')
+  const evidence = field('evidence', 300).replace(/…$/, '').replace(/^[+-]\s?/, '')
   // A tip must quote what it is about: one it cannot point at is dropped, as a guess.
-  if (found.hasTip !== true || squash(evidence).length < 4 || !material.includes(squash(evidence))) return undefined
+  if (squash(evidence).length < 4 || !material.includes(squash(evidence))) return 'unusable'
   const title = field('title', 90)
   return title
     ? {
@@ -220,10 +222,10 @@ function parse(text: string, material: string): Tip | undefined {
         file: field('file', 200),
         evidence,
         title,
-        why: field('why', 400),
-        fix: field('fix', 500),
+        why: field('why', 500),
+        fix: field('fix', 600),
       }
-    : undefined
+    : 'unusable'
 }
 
 const pointsOf = (limits: readonly { kind: string; percentUsed: number }[], kind: string) =>
@@ -286,7 +288,7 @@ export async function review($: EngineInterface, talk: { asked: string; answer: 
     const moved = (kind: string) => {
       const from = pointsOf(before.rateLimits, kind)
       const to = pointsOf(after.rateLimits, kind)
-      return from !== undefined && to !== undefined && to >= from ? to - from : undefined
+      return from !== undefined && to !== undefined && to > from ? to - from : undefined
     }
     const five = moved('five_hour')
     const seven = moved('seven_day')
@@ -305,7 +307,7 @@ export async function review($: EngineInterface, talk: { asked: string; answer: 
     if (!reply.isAnswered) return { kind: 'failed' }
     const material = squash([request, answer, ...files.map(file => file.text)].join('\n'))
     const tip = parse(reply.text, material)
-    if (!tip) return { kind: 'silent' }
+    if (typeof tip === 'string') return { kind: tip }
     tip.at = now
     const all = ((await $.store.get('tips')) as Record<string, Tip[]> | undefined) ?? {}
     await $.store.set('tips', { ...all, [key]: [tip, ...(all[key] ?? [])].slice(0, PAST_TIPS) })

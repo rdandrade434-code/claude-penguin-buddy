@@ -94,6 +94,7 @@ const ASKED_OUTCOME = {
   empty: 'No encontré cambios ni una petición que revisar.',
   spent: `Ya di los ${TIPS_A_DAY} consejos de hoy. Mañana sigo.`,
   failed: 'No pude terminar la revisión. Prueba otra vez en un rato.',
+  unusable: 'Revisé, pero el consejo no citaba tu código y lo descarté. Prueba otra vez.',
   busy: 'Ya estoy revisando, un momento.',
   off: 'El advisor está apagado en este proyecto: /pingo advisor on',
 } as const
@@ -156,7 +157,7 @@ const tipAnswer = async ($: EngineInterface, word: string): Promise<string> => {
   if (!tip) return 'Aún no tengo consejos para este proyecto. Prueba /pingo advisor ahora'
   if (word !== 'aplicar') return `${describe(tip)}\n\n/pingo tip aplicar → lo dejo escrito en tu prompt para que decidas si enviarlo`
   const text = `Pingo sugiere revisar esto${tip.file ? ` en ${tip.file}` : ''}: ${tip.title}. ${tip.why} Arreglo propuesto: ${tip.fix} Si no aplica, explícame por qué.`
-  const { isFilled } = await $.prompt.fill({ text, mode: 'replace' })
+  const { isFilled } = await $.prompt.fill({ text, mode: 'insert' })
   return isFilled ? 'Lo dejé en tu prompt. Revísalo y pulsa Enter si quieres que Claude lo aplique.' : text
 }
 
