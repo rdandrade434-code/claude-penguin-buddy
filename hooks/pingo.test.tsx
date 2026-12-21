@@ -3,6 +3,7 @@ import type { On } from 'claude-code'
 
 import { draw, STAGE_COLUMNS, toText } from './art'
 import { LINES, tidy } from './jokes'
+import { lift, wrap } from './pet'
 
 const HOUR = 3_600_000
 const NOON = Date.UTC(2026, 11, 17, 17)
@@ -89,17 +90,38 @@ test('stats can be seen and changed, within 0 to 100', async ($, on) => {
   expect((await pingo($)).text).toMatch(/TORPEZA +█+ +97/)
 })
 
-test('a click on the name dances, and on either surface hearts fly', async ($, on) => {
+test('a click on the name opens a small menu; its choices act, and on either surface the body brings hearts', async ($, on) => {
   world(on)
+  const chat: string[] = []
+  on('session.append', (_, e, next) => {
+    chat.push(JSON.stringify(e.message))
+    return next(e)
+  })
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...BESIDE, surface })
     await ui.resize({ columns: 34, rows: 17 })
     expect((await ui.find({ in: 'pingo', type: 'Text', text: /Pingo/ }))?.text).toMatch(/♪ Pingo ♪/)
     expect(await ui.find({ in: 'pingo', type: 'Text', text: /♥/ })).toBe(undefined)
-    await ui.pointer({ type: 'down', x: 26, y: 16, button: 'left' })
+    await ui.pointer({ type: 'down', x: 22, y: 13, button: 'left' })
     expect((await ui.find({ in: 'pingo', type: 'Text', text: /♥/ }))?.text).toMatch(/♥/)
+
+    await ui.pointer({ type: 'down', x: 26, y: 16, button: 'left' })
+    expect(await ui.find({ in: 'pingo', type: 'Text', text: 'Cantar' })).toBeTruthy()
+    await ui.pointer({ type: 'down', x: 9, y: 7, button: 'left' })
+    expect(await ui.find({ in: 'pingo', type: 'Text', text: 'Cantar' })).toBe(undefined)
     await ui.unmount()
   }
+  expect(chat.length).toBe(2)
+  expect(chat[0]).toMatch(/"type":"system".*🐧 Pingo: ♪/)
+})
+
+test('the bubble wraps whole words and climbs past the rows the interface keeps', () => {
+  expect(wrap('¡Jiji! Cuidado, soy delicado y torpe.', 30)).toEqual(['¡Jiji! Cuidado, soy delicado y', 'torpe.'])
+  const band = { x: 0, y: 9, columns: 34, rows: 1, kind: 'interface' as const }
+  expect(lift([band], 9, 4, 4)).toBe(8)
+  expect(lift([band], 12, 4, 4)).toBe(8)
+  expect(lift([band], 8, 4, 4)).toBe(8)
+  expect(lift([{ ...band, kind: 'conversation' }], 9, 4, 4)).toBe(9)
 })
 
 test('hidden, the cell is given up', async ($, on) => {

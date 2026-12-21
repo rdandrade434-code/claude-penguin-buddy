@@ -20,7 +20,7 @@ Pingo es un ejemplo con el funcionamiento básico. La idea es que lo uses tal cu
 | Cuándo | Pingo |
 | --- | --- |
 | En reposo | Parpadea, tararea y, cada 24 s más o menos, saluda con su aleta derecha (la izquierda de tu pantalla) |
-| Clic en su nombre | Bailecito con corazones y notas |
+| Clic en su nombre | Menú rápido: **Cantar** (una canción ♪ y la canta), **Bailar** (baile con corazones, sin palabras), **Chiste** (de programación; con IA si está en modo IA), **Consejo** (el advisor revisa ya), **Más…** (el menú completo de `/pingo`). La canción, el chiste y el consejo también quedan en el chat, solo para ti |
 | Clic en el cuerpo | Saltito con corazones |
 | Clic en el globo | Lo cierra (se cierra solo a los 14 s) |
 | Claude trabaja | Se balancea entre notas musicales |

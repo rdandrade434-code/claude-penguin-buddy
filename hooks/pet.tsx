@@ -1,4 +1,4 @@
-import type { ClientSurface, RenderElement } from 'claude-code'
+import type { Beneath, ClientSurface, RenderElement } from 'claude-code'
 
 import type { Stage } from '../types'
 import { type Cell, draw, GOLD, type Grid, HEADROOM, STAGE_ROWS } from './art'
@@ -10,6 +10,19 @@ export const PET_ROWS = 17
 const FRAME_MS = 120
 const LINE_MS = 14_000
 const LINE_COLUMNS = PET_COLUMNS - 4
+const MENU_MS = 15_000
+
+/** What a click on the name offers, two rows of three; `register` answers each by its word. */
+export const CHOICES = [
+  [['canta', 'Cantar'], ['baila', 'Bailar'], ['chiste', 'Chiste']],
+  [['consejo', 'Consejo'], ['menu', 'Más…'], ['cerrar', 'Cerrar']],
+] as const
+export type Choice = (typeof CHOICES)[number][number][0]
+const GAP = ' · '
+const MENU_WIDTH = Math.max(...CHOICES.map(row => row.map(([, label]) => label).join(GAP).length)) + 4
+
+/** Where each choice was last drawn, in the region's cells, for the pointer to find. */
+type Spot = { choice: Choice; x: number; y: number; width: number }
 
 type State = {
   props: PetProps
@@ -19,9 +32,13 @@ type State = {
   hushed: number
   isHovered: boolean
   shown: string
+  /** When the name's menu opened; 0 while closed. */
+  menuAt: number
+  hovered: Choice | undefined
+  spots: Spot[]
 }
 
-type Frame = { grid: Grid; line: string | undefined }
+type Frame = { grid: Grid; line: string | undefined; isMenuOpen: boolean; hovered: Choice | undefined; beneath: readonly Beneath[] }
 
 function frameOf(surface: ClientSurface<State>, state: State): Frame {
   const { act, line, isWorking, activeAt } = state.props
@@ -35,6 +52,9 @@ function frameOf(surface: ClientSurface<State>, state: State): Frame {
       state.isHovered,
     ),
     line: line && line.at !== state.hushed && now - line.at < (line.ms ?? LINE_MS) ? line.text : undefined,
+    isMenuOpen: state.menuAt > 0 && now - state.menuAt < MENU_MS,
+    hovered: state.hovered,
+    beneath: surface.beneath,
   }
 }
 
@@ -42,27 +62,73 @@ function listen(surface: ClientSurface<State>, state: State): void {
   surface.onPointer(event => {
     const fromFoot = (surface.rows || PET_ROWS) - 1 - event.y
     const isOnName = event.type !== 'leave' && fromFoot === 0
+    const spot = state.menuAt
+      ? state.spots.find(one => one.y === event.y && event.x >= one.x && event.x < one.x + one.width)
+      : undefined
     if (event.type === 'down') {
-      if (fromFoot > STAGE_ROWS - HEADROOM) {
+      if (spot) {
+        state.menuAt = 0
+        if (spot.choice !== 'cerrar') surface.post({ choice: spot.choice })
+      } else if (isOnName) {
+        // The name opens a small menu of what Pingo can do; a second click closes it.
+        state.menuAt = state.menuAt ? 0 : Date.now()
+      } else if (fromFoot > STAGE_ROWS - HEADROOM) {
         state.hushed = state.props.line?.at ?? 0
       } else {
-        // The name starts the dance; the body, a hop. Both bring hearts.
-        state[isOnName ? 'danceAt' : 'petAt'] = Date.now()
+        // The body: a hop and hearts.
+        state.petAt = Date.now()
         surface.post({ isPetted: true })
       }
     }
-    if (event.type === 'down' || isOnName !== state.isHovered) {
+    if (event.type === 'down' || isOnName !== state.isHovered || spot?.choice !== state.hovered) {
       state.isHovered = isOnName
+      state.hovered = spot?.choice
       surface.setState(state)
     }
   })
+}
+
+/** Words wrapped to lines of at most `width` columns. */
+export function wrap(text: string, width: number): string[] {
+  const lines: string[] = []
+  for (const word of text.split(' ')) {
+    const last = lines.at(-1)
+    if (last !== undefined && last.length + 1 + word.length <= width) lines[lines.length - 1] = `${last} ${word}`
+    else for (let at = 0; at < Math.max(word.length, 1); at += width) lines.push(word.slice(at, at + width))
+  }
+  return lines
+}
+
+/**
+ * The lowest bottom row, at or above `bottom`, where a block of `rows` by the columns from `left` clears
+ * every row the interface keeps for itself (the band above the prompt): drawn there, it would be cut.
+ */
+export function lift(beneath: readonly Beneath[], bottom: number, rows: number, left: number): number {
+  for (;;) {
+    const top = bottom - rows + 1
+    const cut = beneath.find(
+      shape => shape.kind === 'interface' && shape.y <= bottom && shape.y + shape.rows - 1 >= top && shape.x + shape.columns > left,
+    )
+    if (!cut || cut.y - 1 >= bottom) return bottom
+    bottom = cut.y - 1
+  }
 }
 
 const styleOf = (cell: Cell) => (cell && cell.glyph !== '\u00a0' ? `${cell.color}${cell.bold ?? ''}` : '')
 
 export default function Pet(props: PetProps, surface: ClientSurface<State>): RenderElement {
   const { Box, Text } = surface.elements
-  const state: State = surface.state ?? { props, petAt: 0, danceAt: 0, hushed: 0, isHovered: false, shown: '' }
+  const state: State = surface.state ?? {
+    props,
+    petAt: 0,
+    danceAt: 0,
+    hushed: 0,
+    isHovered: false,
+    shown: '',
+    menuAt: 0,
+    hovered: undefined,
+    spots: [],
+  }
   state.props = props
   if (!surface.state) {
     surface.setState(state)
@@ -76,9 +142,10 @@ export default function Pet(props: PetProps, surface: ClientSurface<State>): Ren
   }
   const frame = frameOf(surface, state)
   state.shown = JSON.stringify(frame)
-  const { grid, line } = frame
+  const { grid, line, isMenuOpen } = frame
+  const sprite = grid.slice(line || isMenuOpen ? HEADROOM - 1 : 0)
 
-  const rows = grid.slice(line ? HEADROOM - 1 : 0).map(row => {
+  const rows = sprite.map(row => {
     const runs: { text: string; cell: Cell }[] = []
     for (const cell of row) {
       const last = runs.at(-1)
@@ -94,20 +161,54 @@ export default function Pet(props: PetProps, surface: ClientSurface<State>): Ren
     )
   })
 
-  // ponytail: a prompt of many rows can cover the bubble's foot; read surface.beneath to lift it if that bothers.
+  // Laid out from the foot up: the menu over Pingo, the bubble over both, each lifted past the band's row.
+  const height = surface.rows || PET_ROWS
+  const width = surface.columns || PET_COLUMNS
+  let top = height - sprite.length
+  let menuGap = 0
+  state.spots = []
+  if (isMenuOpen) {
+    const bottom = lift(surface.beneath, top - 1, 4, width - MENU_WIDTH)
+    menuGap = top - 1 - bottom
+    top = bottom - 3
+    state.spots = CHOICES.flatMap((row, index) => {
+      let x = width - MENU_WIDTH + 2
+      return row.map(([choice, label]) => {
+        const spot = { choice, x, y: top + 1 + index, width: label.length }
+        x += label.length + GAP.length
+        return spot
+      })
+    })
+  }
+  const lines = line ? wrap(line, LINE_COLUMNS) : []
+  const bubbleWidth = Math.max(0, ...lines.map(text => text.length)) + 4
+  const bubbleGap = line ? top - 1 - lift(surface.beneath, top - 1, lines.length + 2, width - bubbleWidth) : 0
+
   return (
-    <Box flexDirection="column" alignItems="flex-end" justifyContent="flex-end" height={PET_ROWS}>
+    <Box flexDirection="column" alignItems="flex-end" justifyContent="flex-end" height={height}>
       {line && (
-        <Box
-          width={Math.min(line.length, LINE_COLUMNS) + 4}
-          flexShrink={0}
-          borderStyle="round"
-          borderColor={GOLD}
-          paddingX={1}
-        >
-          <Text italic>{line}</Text>
+        <Box width={bubbleWidth} flexShrink={0} flexDirection="column" borderStyle="round" borderColor={GOLD} paddingX={1}>
+          {lines.map(text => (
+            <Text italic>{text}</Text>
+          ))}
         </Box>
       )}
+      {bubbleGap > 0 && <Box height={bubbleGap} flexShrink={0} />}
+      {isMenuOpen && (
+        <Box width={MENU_WIDTH} flexShrink={0} flexDirection="column" borderStyle="round" borderColor={GOLD} paddingX={1}>
+          {CHOICES.map(row => (
+            <Text>
+              {row.flatMap(([choice, label], index) => [
+                ...(index > 0 ? [<Text dimColor>{GAP}</Text>] : []),
+                <Text bold={choice !== 'cerrar'} inverse={choice === frame.hovered} dimColor={choice === 'cerrar'}>
+                  {label}
+                </Text>,
+              ])}
+            </Text>
+          ))}
+        </Box>
+      )}
+      {menuGap > 0 && <Box height={menuGap} flexShrink={0} />}
       <Box flexDirection="column" flexShrink={0}>{rows}</Box>
     </Box>
   )
