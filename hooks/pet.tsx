@@ -34,7 +34,7 @@ function frameOf(surface: ClientSurface<State>, state: State): Frame {
       surface.isMotionReduced,
       state.isHovered,
     ),
-    line: line && line.at !== state.hushed && now - line.at < LINE_MS ? line.text : undefined,
+    line: line && line.at !== state.hushed && now - line.at < (line.ms ?? LINE_MS) ? line.text : undefined,
   }
 }
 
