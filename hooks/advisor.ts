@@ -46,17 +46,32 @@ const NOTES_CHARS = 4_000
 const TALK_CHARS = 1_500
 const PAST_TIPS = 12
 
-/** Never sent: keys, certificates, environment files, lockfiles, build output, media. */
+/** Never sent: keys and credentials, environment files, data dumps and logs, lockfiles, build output, media. */
 const SKIPPED =
-  /(^|[\\/])(\.env[^\\/]*|id_[a-z0-9]+|[^\\/]+\.(pem|key|p12|pfx|crt|cer|keystore|jks|lock|map|min\.js|min\.css|png|jpe?g|gif|webp|ico|svg|pdf|zip|gz|woff2?|ttf|mp[34])|package-lock\.json|pnpm-lock\.yaml|composer\.lock)$|(^|[\\/])(node_modules|vendor|dist|build|\.git|\.next|coverage)[\\/]/i
+  /(^|[\\/])(\.env[^\\/]*|\.npmrc|\.pypirc|\.netrc|\.htpasswd|id_[a-z0-9]+|[^\\/]*(secret|credential|password)[^\\/]*|[^\\/]+\.(pem|key|p12|pfx|crt|cer|keystore|jks|tfvars|tfstate|kdbx|lock|map|min\.js|min\.css|sql|csv|tsv|log|sqlite3?|db|dump|bak|har|xlsx?|png|jpe?g|gif|webp|ico|svg|pdf|zip|gz|woff2?|ttf|mp[34])|package-lock\.json|pnpm-lock\.yaml|composer\.lock)$|(^|[\\/])(node_modules|vendor|dist|build|\.git|\.next|coverage|\.ssh|\.aws|\.claude)[\\/]/i
 const SECRET =
   /(sk-ant-[\w-]{10,}|sk-[\w-]{20,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[\w-]{10,}|AIza[\w-]{30,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$))/g
 const ASSIGNED =
   /((?:pass(?:word|wd)?|secret|token|api[_-]?key|private[_-]?key|client[_-]?secret|auth)\w*["']?\s*(?:=>|[:=])\s*)(["'`])[^"'`\n]{4,}\2/gi
 
-/** The text with whatever looks like a credential hidden. */
+// An unquoted value (`DB_PASSWORD=hunter2`, `password: hunter2`) up to the end of its line, not code like `password = input('password')`.
+const BARE =
+  /((?:pass(?:word|wd)?|secret|token|api[_-]?key|private[_-]?key|client[_-]?secret)\w*\s*[:=]\s*)[^\s'"`()[\]{},;$]{4,}(?=\s*(?:[#;,]|$))/gim
+// `define('DB_PASSWORD', 'x')`, `config('AUTH_KEY', "x")`: a quoted name of a secret, then its quoted value.
+const NAMED = /((['"])\w*(?:pass(?:word|wd)?|secret|token|key|salt)\w*\2\s*,\s*)(['"])[^'"\n]{4,}\3/gi
+// `scheme://user:password@host`
+const LOGIN = /(\b[a-z][\w+.-]*:\/\/)[^\s:/@]+:[^\s/@]+@/gi
+const EMAIL = /\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g
+
+/** The text with whatever looks like a credential or an e-mail address hidden. */
 export const redact = (text: string) =>
-  text.replace(SECRET, '[secreto oculto]').replace(ASSIGNED, '$1$2[oculto]$2')
+  text
+    .replace(SECRET, '[secreto oculto]')
+    .replace(ASSIGNED, '$1$2[oculto]$2')
+    .replace(NAMED, '$1$3[oculto]$3')
+    .replace(BARE, '$1[oculto]')
+    .replace(LOGIN, '$1[oculto]@')
+    .replace(EMAIL, '[correo]')
 
 const CATEGORY: Record<string, string> = {
   security: 'seguridad',
@@ -157,9 +172,13 @@ async function readText($: EngineInterface, path: string, limit: number): Promis
 type Source = { path: string; text: string }
 
 /** What changed: the diff against what is checked out; asked, else against where the branch left the mainline. */
-async function changesOf($: EngineInterface, copy: VcsWorkingCopy | null, isAsked: boolean): Promise<Source[]> {
+const folded = (path: string) => path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+
+async function changesOf($: EngineInterface, key: string, copy: VcsWorkingCopy | null, isAsked: boolean): Promise<Source[]> {
   if (!copy) {
-    const files = await Promise.all([...edited].map(async path => ({ path, text: await readText($, path, FILE_CHARS) })))
+    // Only what lies in this project's folder: an edit elsewhere (your settings, another repo) never goes out.
+    const inside = [...edited].filter(path => folded(path).startsWith(`${folded(key)}/`))
+    const files = await Promise.all(inside.map(async path => ({ path: path.slice(key.length + 1), text: await readText($, path, FILE_CHARS) })))
     return files.filter(file => file.text)
   }
   for (const base of isAsked ? (['head', 'default'] as const) : (['head'] as const)) {
@@ -236,8 +255,9 @@ const pointsOf = (limits: readonly { kind: string; percentUsed: number }[], kind
  * automatic reviews and the check that something changed, never the daily cap or the project's switch.
  */
 export async function review($: EngineInterface, talk: { asked: string; answer: string }, isAsked: boolean): Promise<Outcome> {
-  const { key, copy } = await projectOf($)
   const { projects, model } = await settingsOf($)
+  if (!Object.keys(projects).length) return { kind: 'off' }
+  const { key, copy } = await projectOf($)
   if (!projects[key]) return { kind: 'off' }
   if (isReviewing) return { kind: 'busy' }
   isReviewing = true
@@ -247,7 +267,7 @@ export async function review($: EngineInterface, talk: { asked: string; answer: 
     if (ledger.calls >= TIPS_A_DAY) return { kind: 'spent' }
     if (!isAsked && now - ledger.lastAutoAt < AUTO_GAP_MS) return { kind: 'busy' }
 
-    const { files, omitted } = pack(await changesOf($, copy, isAsked))
+    const { files, omitted } = pack(await changesOf($, key, copy, isAsked))
     const fingerprint = files.map(file => `${file.path}\n${file.text}`).join('\n')
     if (!files.length && !(isAsked && talk.asked)) return { kind: 'empty' }
     if (!isAsked && reviewed.get(key) === fingerprint) return { kind: 'empty' }
