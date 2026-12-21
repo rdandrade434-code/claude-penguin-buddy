@@ -91,7 +91,9 @@ const say = async ($: EngineInterface, text: string, kind?: Act, ms?: number) =>
 
 /** A line in the chat for the person alone: the model never reads it. */
 const toChat = ($: EngineInterface, text: string) =>
-  $.session.append({ message: { type: 'system', content: [{ type: 'text', text: `🐧 Pingo: ${text}` }] } }).catch(() => undefined)
+  $.session
+    .append({ message: { type: 'system', name: 'penguin-buddy.say', content: [{ type: 'text', text: `🐧 Pingo: ${text}` }] } })
+    .catch(() => undefined)
 
 const ASKED_OUTCOME = {
   silent: 'Revisé y no veo nada importante que decirte. ¡Buen trabajo!',
@@ -476,6 +478,19 @@ export const register: Register = on => {
           <Button key="done" label="Listo" variant="primary" onPress={() => $.ui.close({ id: MENU })} />
         </Box>
         {note && <Text color="success" wrap="truncate-end">{note}</Text>}
+      </Box>
+    )
+  })
+
+  // Pingo's lines in the chat: drawn whole and in his colour, where the engine would show a dim first line.
+  on('ui.render', { plugin: 'penguin-buddy', component: 'say' }, async ($, e) => {
+    const { Box, Text } = $.ui.resolve(e)
+    const text = String((e.props as { text?: unknown }).text ?? '')
+    return (
+      <Box flexDirection="column">
+        {text.split('\n').map((row, index) => (
+          <Text color={index === 0 ? 'warning' : undefined}>{row}</Text>
+        ))}
       </Box>
     )
   })

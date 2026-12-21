@@ -112,7 +112,7 @@ test('a click on the name opens a small menu; its choices act, and on either sur
     await ui.unmount()
   }
   expect(chat.length).toBe(2)
-  expect(chat[0]).toMatch(/"type":"system".*🐧 Pingo: ♪/)
+  expect(chat[0]).toMatch(/"type":"system".*🐧 Pingo: ♪.*"name":"penguin-buddy.say"/)
 })
 
 test('the bubble wraps whole words and climbs past the rows the interface keeps', () => {
