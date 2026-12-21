@@ -85,7 +85,9 @@ Pingo también puede revisar lo que acaba de cambiar en tu proyecto y darte **un
 
 - **Apagado por defecto y por proyecto.** Se enciende con `/pingo advisor on` dentro del repositorio; en los demás proyectos sigue apagado. El modelo y el tope diario valen para todos.
 - **Cuándo revisa:** al terminar un turno en que algo cambió (el diff de git; fuera de git, los archivos que Claude editó en la sesión). Como mucho uno cada 15 min y 10 al día entre todas tus sesiones y proyectos.
-- **Qué recibe el modelo:** los cambios sin commitear, tu último mensaje, el final de la respuesta de Claude, el `CLAUDE.md` del proyecto y el tuyo, y los títulos de consejos anteriores para no repetirse. Nunca `.env`, claves, certificados, lockfiles, binarios ni `node_modules`/`vendor`/`dist`; y tapa lo que parezca un secreto.
+- **Qué recibe el modelo:** los cambios sin commitear, tu último mensaje, el final de la respuesta de Claude, el `CLAUDE.md` del proyecto y el tuyo, y los títulos de consejos anteriores para no repetirse. Nunca `.env`, claves, certificados, archivos con `secret`/`credential`/`password` en el nombre, volcados de datos (`.sql`, `.csv`, `.db`, logs), lockfiles, binarios ni `node_modules`/`vendor`/`dist`. Tapa contraseñas, tokens, credenciales en URLs y correos electrónicos. Fuera de git, solo archivos que Claude editó dentro de la carpeta del proyecto.
+- **Todo queda en tu equipo** salvo esa llamada al modelo: los consejos y los proyectos encendidos se guardan en el almacenamiento local del mod, nunca en el repositorio.
+- **`/pingo tip aplicar` no envía nada**: lo deja en tu prompt para que lo leas antes de pulsar Enter, porque un consejo nace de código que puede no ser tuyo.
 - **Calidad:** debe citar una línea real de lo que vio; si no puede, el consejo se descarta. Si no hay nada importante, se calla. No da consejos genéricos.
 - **Gasto:** cada revisión cuenta para tus límites. `/pingo advisor` muestra cuánto movió tu ventana de 5 h y de 7 días por consejo, medido en tu propia cuenta.
 

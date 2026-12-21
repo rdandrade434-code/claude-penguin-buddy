@@ -26,7 +26,7 @@ const tip = (evidence: string, title = 'Consulta SQL con datos del usuario sin p
 })
 
 /** A project in git at `root` with one change, and a model that answers `replies` in turn. */
-function world(on: On, replies: Reply[], root = 'C:/work/shop', stored = {}) {
+function world(on: On, replies: Reply[], root = 'C:/work/shop', stored = {}, isGit = true) {
   const asked: { model: string; prompt: string }[] = []
   mock.store(on, stored)
   const clock = mock.clock(on, { now: NOON })
@@ -35,7 +35,7 @@ function world(on: On, replies: Reply[], root = 'C:/work/shop', stored = {}) {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.cwd', () => ({ value: root }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
-  on('vcs.detect', () => ({ vcs: 'git', root, mainRoot: null, revision: 'abc', branch: 'main', defaultBranch: 'main', remote: null }) as never)
+  on('vcs.detect', () => (isGit ? { vcs: 'git', root, mainRoot: null, revision: 'abc', branch: 'main', defaultBranch: 'main', remote: null } : null) as never)
   on('vcs.diff', () => ({
     base: 'HEAD',
     files: [
@@ -43,8 +43,9 @@ function world(on: On, replies: Reply[], root = 'C:/work/shop', stored = {}) {
       { path: '.env', renamedFrom: null, added: 1, removed: 0, isBinary: false, isUntracked: false, patch: '+DB_PASSWORD=hunter2' },
     ],
   }))
-  on('fs.read', () => {
-    throw new Error('ENOENT')
+  on('fs.read', (_, e) => {
+    if (isGit) throw new Error('ENOENT')
+    return { value: `contents of ${e.path}` } as never
   })
   on('env.get', () => ({ value: undefined }))
   on('session.usage', () => ({
@@ -142,6 +143,24 @@ test('another project stays off', async ($, on) => {
 })
 
 test('secrets are hidden', () => {
+  expect(redact('DB_PASSWORD=hunter22\npassword = input("password")')).toBe('DB_PASSWORD=[oculto]\npassword = input("password")')
+  expect(redact("define( 'AUTH_KEY', 'p@ss-w0rd-salt' );")).toBe("define( 'AUTH_KEY', '[oculto]' );")
+  expect(redact('mysql://root:hunter22@db:3306/app · ana.perez@example.com')).toBe('mysql://[oculto]@db:3306/app · [correo]')
   expect(redact(`const token = "abc123xyz"; key=${FAKE_KEY}`)).toBe('const token = "[oculto]"; key=[secreto oculto]')
   expect(redact("'password' => 'hunter22'")).toBe("'password' => '[oculto]'")
+})
+
+test('outside git, only files Claude edited inside the project are sent', async ($, on) => {
+  const { asked, clock } = world(on, [], 'C:/work/notes', { advisor: { projects: { 'C:/work/notes': true }, model: 'haiku' } }, false)
+  on('tool.call', () => ({ result: 'ok' }) as never)
+  await start($)
+  await $.tool.call({ tool: 'Edit', file_path: 'C:\\work\\notes\\todo.md', old_string: 'a', new_string: 'b' } as never)
+  await $.tool.call({ tool: 'Write', file_path: 'C:/Users/me/.claude/settings.json', content: '{}' } as never)
+  await $.tool.call({ tool: 'Write', file_path: 'C:/work/notes-old/plan.md', content: 'x' } as never)
+  await $.turn.complete(turn)
+  await clock.advance(1)
+  expect(asked.length).toBe(1)
+  expect(asked[0]?.model).toBe('haiku')
+  expect(asked[0]?.prompt).toMatch(/todo\.md/)
+  expect(asked[0]?.prompt).not.toMatch(/settings\.json|notes-old|Users/)
 })
