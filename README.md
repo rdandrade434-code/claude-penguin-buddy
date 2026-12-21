@@ -64,8 +64,8 @@ Después:
 
 | Comando | Efecto |
 | --- | --- |
-| `/pingo` | Tarjeta: stats, modo y gasto de IA de hoy |
-| `/pingo stats` | La misma tarjeta |
+| `/pingo` | **Menú** para cambiarlo todo con flechas y Enter: chistes, visible, advisor, modelo y stats. Cada cambio se guarda al momento; Esc o **Listo** para salir |
+| `/pingo stats` | Tarjeta: stats, modo y gasto de IA de hoy |
 | `/pingo stats pescado 50` | Cambia un stat, de 0 a 100 |
 | `/pingo gratis` | Chistes locales, cero tokens (**por defecto**) |
 | `/pingo ia` | Chistes con Haiku, gastan tokens |
