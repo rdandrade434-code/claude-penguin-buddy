@@ -256,7 +256,7 @@ function parse(text: string, material: string): Tip | 'silent' | 'unusable' {
 }
 
 /** Material can never close the tags it is packed in. */
-const fence = (text: string) => text.replace(/<\/?(?:changes|file|notes|request|answer|past|project)\b/gi, match => match.replace('<', '‹'))
+export const fence = (text: string) => text.replace(/<\/?(?:changes|file|notes|request|answer|past|project|sesion|tema|contados)\b/gi, match => match.replace('<', '‹'))
 
 const pointsOf = (limits: readonly { kind: string; percentUsed: number }[], kind: string) =>
   limits.find(limit => limit.kind === kind)?.percentUsed

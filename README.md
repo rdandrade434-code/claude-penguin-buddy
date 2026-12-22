@@ -68,8 +68,9 @@ Después:
 | `/pingo stats` | Tarjeta: stats, modo y gasto de IA de hoy |
 | `/pingo stats pescado 50` | Cambia un stat, de 0 a 100 |
 | `/pingo gratis` | Chistes locales, cero tokens (**por defecto**) |
-| `/pingo ia` | Chistes con Haiku, gastan tokens |
+| `/pingo ia` | Chistes y canciones con Haiku, gastan tokens |
 | `/pingo chiste` · `baila` · `canta` | A petición |
+| `/pingo chiste el lunes` · `canta tacos` | Del tema que quieras, en modo `ia` |
 | `/pingo silencio` · `habla` | Callarlo o no |
 | `/pingo fuera` · `ven` | Esconderlo o no |
 | `/pingo advisor` | Estado del advisor en este proyecto y lo que gasta |
@@ -95,11 +96,15 @@ Pingo también puede revisar lo que acaba de cambiar en tu proyecto y darte **un
 
 Los límites son las constantes al principio de `hooks/advisor.ts`.
 
+## Chistes con IA
+
+Cada chiste combina al azar un tema (oficina, café, memes, brainrot, TikTok, historia, cultura mexicana…) y un formato (haiku, titular, consejo pésimo, reseña de una estrella…), de 35 palabras como máximo. Recuerda los últimos 10 para no repetirse. Los stats cuentan: `SARCASMO` marca el tono, y con más `PESCADO`, `TORPEZA` o `DEBUGGING`, o menos `PACIENCIA`, esos rasgos salen más seguido.
+
 ## Tokens y privacidad
 
 - **Gratis**: ninguna llamada al modelo; nada sale de tu equipo.
 - **Advisor**: ver la sección anterior; solo en los proyectos donde lo enciendas.
-- **IA**: al terminar un turno o fallar una herramienta, como mucho una llamada cada 10 min y 20 al día entre todas las sesiones, con respuestas de 80 tokens como máximo. `/pingo chiste` no espera los 10 min, pero cuenta para las 20. Cada llamada automática envía a Anthropic hasta 300 caracteres de tu último mensaje y 300 de la respuesta de Claude, y cuenta como uso tuyo.
+- **IA**: al terminar un turno o fallar una herramienta, como mucho una llamada cada 10 min y 20 al día entre todas las sesiones, con respuestas de 200 tokens como máximo. `/pingo chiste` y `/pingo canta` no esperan los 10 min, pero cuentan para las 20. Toda llamada envía los últimos 10 chistes, guardados solo en tu equipo, y el tema que escribas. Cada llamada automática envía a Anthropic hasta 300 caracteres de tu último mensaje y 300 de la respuesta de Claude, y cuenta como uso tuyo.
 
 Los límites son las constantes `AI_*` al principio de `hooks/register.tsx`.
 
@@ -110,8 +115,8 @@ Haz un fork o copia la carpeta y cambia lo que quieras:
 | Para cambiar | Edita |
 | --- | --- |
 | Dibujo, colores, animaciones y nombre en pantalla | `hooks/art.ts` |
-| Frases | `hooks/jokes.ts` |
-| Stats iniciales, rareza, personalidad de la IA, límites de gasto y nombre del comando | `hooks/register.tsx` |
+| Frases, personalidad de la IA, temas y formatos | `hooks/jokes.ts` |
+| Stats iniciales, rareza, límites de gasto y nombre del comando | `hooks/register.tsx` |
 | Clics, globo y tamaño | `hooks/pet.tsx` |
 
 Si también cambias el nombre del mod, usa el mismo en `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `types/index.d.ts`, `hooks/pingo.test.tsx` y el `atom` de `hooks/register.tsx`. También puedes pedirle a Claude Code que lo haga: «convierte a Pingo en un gato pirata».
