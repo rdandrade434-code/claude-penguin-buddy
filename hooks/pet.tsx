@@ -5,11 +5,15 @@ import { type Cell, draw, GOLD, type Grid, HEADROOM, STAGE_COLUMNS, STAGE_ROWS }
 
 export type PetProps = Omit<Stage, 'isHidden'> & { isWorking: boolean }
 
-export const PET_COLUMNS = 34
-export const PET_ROWS = 17
+export const PET_COLUMNS = 46
+// Room for a joke of 35 words, the menu and Pingo, one over the other.
+export const PET_ROWS = 24
 const FRAME_MS = 120
 const LINE_MS = 14_000
-const LINE_COLUMNS = PET_COLUMNS - 4
+// A long line gets a wider bubble rather than a tall one.
+const LINE_COLUMNS = 30
+const LONG_LINE = 110
+const LONG_LINE_MS = 25_000
 const MENU_MS = 15_000
 
 /** What a click on the name offers, two rows of three; `register` answers each by its word. */
@@ -55,7 +59,7 @@ function frameOf(surface: ClientSurface<State>, state: State): Frame {
       surface.isMotionReduced,
       state.isHovered,
     ),
-    line: line && line.at !== state.hushed && now - line.at < (line.ms ?? LINE_MS) ? line.text : undefined,
+    line: line && line.at !== state.hushed && now - line.at < (line.ms ?? (line.text.length > LONG_LINE ? LONG_LINE_MS : LINE_MS)) ? line.text : undefined,
     isMenuOpen: isOpen(state),
     hovered: state.hovered,
     beneath: surface.beneath,
@@ -187,7 +191,7 @@ export default function Pet(props: PetProps, surface: ClientSurface<State>): Ren
       })
     })
   }
-  const lines = line ? wrap(line, LINE_COLUMNS) : []
+  const lines = line ? wrap(line, Math.min(line.length > LONG_LINE ? PET_COLUMNS : LINE_COLUMNS + 4, width) - 4) : []
   const bubbleWidth = Math.max(0, ...lines.map(text => text.length)) + 4
   state.bubbleX = line ? width - bubbleWidth : width
   const bubbleGap = line ? top - 1 - lift(surface.beneath, top - 1, lines.length + 2, width - bubbleWidth) : 0

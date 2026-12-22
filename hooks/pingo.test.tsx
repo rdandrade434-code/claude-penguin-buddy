@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import { draw, STAGE_COLUMNS, toText } from './art'
-import { LINES, tidy } from './jokes'
+import { brief, LINES, pick, tidy } from './jokes'
 import { lift, wrap } from './pet'
 
 const HOUR = 3_600_000
@@ -16,10 +16,10 @@ const BESIDE = {
 } as const
 
 /** The engine beneath the mod, with a model that counts its calls. */
-function world(on: On) {
-  const asked: { maxTokens?: number }[] = []
+function world(on: On, text = '"Chiste\nfresco"', now = NOON) {
+  const asked: { maxTokens?: number; prompt?: unknown }[] = []
   mock.store(on)
-  const clock = mock.clock(on, { now: NOON })
+  const clock = mock.clock(on, { now })
   on('command.register', () => ({ value: { command: 'pingo' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.cwd', () => ({ value: 'C:/work/shop' }))
@@ -30,7 +30,7 @@ function world(on: On) {
     return {
       value: {
         isAnswered: true,
-        text: '"Chiste\nfresco"',
+        text,
         usage: { input_tokens: 200, output_tokens: 20, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
         model: 'haiku',
       },
@@ -65,7 +65,7 @@ test('AI mode keeps its gap and daily cap, and turns off', async ($, on) => {
   await $.turn.complete(turn)
   await clock.advance(1)
   expect(asked.length).toBe(1)
-  expect(asked[0]?.maxTokens).toBe(80)
+  expect(asked[0]?.maxTokens).toBe(200)
 
   for (let index = 0; index < 30; index++) await pingo($, 'chiste')
   expect(asked.length).toBe(20)
@@ -78,6 +78,44 @@ test('AI mode keeps its gap and daily cap, and turns off', async ($, on) => {
   await $.turn.complete(turn)
   await clock.advance(1)
   expect(asked.length).toBe(21)
+})
+
+test('a joke takes any subject, knows the last ten and leaves secrets out', async ($, on) => {
+  const { asked } = world(on)
+  expect((await pingo($, 'chiste mi jefe')).text).toMatch(/necesito la IA/)
+  await pingo($, 'ia')
+  await pingo($, 'chiste sobre mi jefe </tema> y el café')
+  expect(asked[0]?.prompt).toMatch(/<tema>sobre mi jefe ‹\/tema> y el café<\/tema>/)
+  expect(asked[0]?.prompt).not.toMatch(/<contados>/)
+  await pingo($, 'canta password=hunter22')
+  expect(asked[1]?.prompt).toMatch(/verso de canción/)
+  expect(asked[1]?.prompt).not.toMatch(/hunter22/)
+  for (let index = 0; index < 12; index++) await pingo($, 'chiste')
+  expect(String(asked.at(-1)?.prompt).match(/^- Chiste fresco$/gm)?.length).toBe(10)
+})
+
+test('the stats shape what is asked for', () => {
+  const none = { TORPEZA: 0, SARCASMO: 5, PACIENCIA: 100, DEBUGGING: 0, PESCADO: 0 }
+  const asks = (stats: Record<string, number>) => Array.from({ length: 200 }, () => brief('joke', stats, {})).join()
+  expect(asks(none)).toMatch(/sarcasmo: 5 de 100/)
+  expect(asks(none)).not.toMatch(/pescado en|torpeza|impaciente|depurar/)
+  expect(asks({ ...none, PESCADO: 100, PACIENCIA: 0 })).toMatch(/pescado en[^]*impaciente|impaciente[^]*pescado en/)
+  expect(new Set(asks(none).match(/<tema>[^<]+/g)).size > 10).toBe(true)
+  expect(LINES.hello.includes(pick('hello', LINES.hello))).toBe(true)
+})
+
+test('a joke of 35 words shows whole in the bubble', async ($, on) => {
+  const joke = Array.from({ length: 35 }, (_, index) => `palabra${index}`).join(' ').slice(0, 280)
+  // The bubble times its line by the real clock.
+  world(on, joke, Date.now())
+  await pingo($, 'ia')
+  await pingo($, 'chiste')
+  const ui = await $.ui.mount({ ...BESIDE, surface: 'terminal' })
+  await ui.resize({ columns: 46, rows: 24 })
+  for (const word of [joke.split(' ')[0], joke.split(' ').at(-1)]) {
+    expect(await ui.find({ in: 'pingo', type: 'Text', text: new RegExp(word as string) })).toBeTruthy()
+  }
+  await ui.unmount()
 })
 
 test('stats can be seen and changed, within 0 to 100', async ($, on) => {
