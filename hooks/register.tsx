@@ -21,6 +21,7 @@ import {
   tipsOf,
 } from './advisor'
 import { STAGE_COLUMNS } from './art'
+import { lineFor, PROP_COLUMNS, propOf } from './props'
 import { brief, PERSONA, pick, tidy, type Topic } from './jokes'
 import { CHOICES, PET_COLUMNS, PET_ROWS } from './pet'
 
@@ -427,15 +428,21 @@ export const register: Register = on => {
     const { isHidden, ...shown } = await read($, stage)
     if (isHidden || e.props.maxColumns < STAGE_COLUMNS) return next(e)
     const { Box, Client } = $.ui.resolve(e)
+    // Another mod's state: undefined where it is not installed.
+    const { value: scene } = await $.state.get({ plugin: 'scene', key: 'now' } as const)
+    const shared = scene?.isShared && scene.scene ? scene : undefined
+    const prop = shared && e.props.maxColumns >= STAGE_COLUMNS + PROP_COLUMNS ? propOf(shared) : undefined
+    const greeting = shared && !(await prefsOf($)).isQuiet ? lineFor(shared) : null
+    if (greeting && greeting.at > (shown.line?.at ?? 0)) shown.line = greeting
     return (
-      <Box width={STAGE_COLUMNS} height={1}>
+      <Box width={STAGE_COLUMNS + (prop ? PROP_COLUMNS : 0)} height={1}>
         <Box position="absolute" right={0} bottom={0}>
           <Client
             key="pingo"
             module="./pet.tsx"
             width={Math.min(PET_COLUMNS, e.props.floatColumns)}
             height={PET_ROWS}
-            props={{ ...shown, isWorking: e.props.isWorking }}
+            props={{ ...shown, isWorking: e.props.isWorking, ...(prop && { prop }), ...(shared?.event && { omen: shared.event }) }}
           />
         </Box>
       </Box>

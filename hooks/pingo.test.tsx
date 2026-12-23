@@ -4,6 +4,7 @@ import type { On } from 'claude-code'
 import { draw, STAGE_COLUMNS, toText } from './art'
 import { brief, LINES, pick, tidy } from './jokes'
 import { lift, wrap } from './pet'
+import { drawProp, propOf } from './props'
 
 const HOUR = 3_600_000
 const NOON = Date.UTC(2026, 11, 17, 17)
@@ -229,4 +230,37 @@ test('/pingo opens a menu where every setting changes in place', async ($, on) =
   expect(shown).toMatch(/PESCADO.* 40/)
   expect(asked.length).toBe(0)
   await ui.unmount()
+})
+
+test('with the scene mod, Pingo takes what suits the scene, starts at its thunder and greets visitors', async ($, on) => {
+  // The bubble times its line by the real clock.
+  world(on, 'x', Date.now())
+  let held: unknown
+  on('state.get', { plugin: 'scene' } as never, () => ({ value: { value: held, version: 1 } }) as never)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const now = { scene: 'jacaranda', event: null, visit: null, sky: null, isShared: true }
+  expect(propOf(now)).toBe('jacaranda')
+  expect(propOf({ ...now, sky: { falls: 'rain' } })).toBe('aguacero')
+  expect(propOf({ ...now, scene: 'constructor' })).toBe(undefined)
+  for (const name of ['aguacero', 'pinguino', 'jacaranda', 'monarca', 'cempasuchil', 'luciernaga']) {
+    for (let at = 0; at < 9000; at += 130) {
+      const cells = drawProp(name, at).flat()
+      expect(cells.length).toBe(35)
+      expect(cells.filter(Boolean).length > 4).toBe(true)
+    }
+  }
+  held = { ...now, scene: 'aguacero', visit: { who: 'ovni', at: Date.now() } }
+  const seen = async () => {
+    const ui = await $.ui.mount({ ...BESIDE, surface: 'terminal' })
+    await ui.resize({ columns: 46, rows: 24 })
+    const found = [await ui.find({ in: 'pingo', type: 'Text', text: /█████/ }), await ui.find({ in: 'pingo', type: 'Text', text: /líder/ }), await ui.find({ in: 'pingo', type: 'Text', text: /Pingo/ })].map(Boolean)
+    await ui.unmount()
+    return found.join()
+  }
+  expect(await seen()).toBe('true,true,true')
+  held = { ...now, scene: 'aguacero', isShared: false }
+  expect(await seen()).toBe('false,false,true')
+  held = undefined
+  expect(await seen()).toBe('false,false,true')
+  expect(toText(draw(NOON + 600, { isWorking: false, act: { kind: 'fright', at: NOON }, petAt: 0, activeAt: NOON }))).toMatch(/O O/)
 })
