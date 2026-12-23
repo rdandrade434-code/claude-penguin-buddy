@@ -1,9 +1,15 @@
 import type { Beneath, ClientSurface, RenderElement } from 'claude-code'
 
 import type { Stage } from '../types'
-import { type Cell, draw, GOLD, type Grid, HEADROOM, STAGE_COLUMNS, STAGE_ROWS } from './art'
+import { type Cell, draw, GOLD, type Grid, HEADROOM, isActing, STAGE_COLUMNS, STAGE_ROWS } from './art'
+import { drawProp, PROP_COLUMNS } from './props'
 
-export type PetProps = Omit<Stage, 'isHidden'> & { isWorking: boolean }
+export type PetProps = Omit<Stage, 'isHidden'> & {
+  isWorking: boolean
+  /** What the `scene` mod brings: the thing at Pingo's side and what just happened there. */
+  prop?: string
+  omen?: { kind: 'bolt' | 'bloom'; at: number }
+}
 
 export const PET_COLUMNS = 46
 // Room for a joke of 35 words, the menu and Pingo, one over the other.
@@ -46,11 +52,13 @@ type State = {
 
 const isOpen = (state: State) => state.menuAt > 0 && Date.now() - state.menuAt < MENU_MS
 
-type Frame = { grid: Grid; line: string | undefined; isMenuOpen: boolean; hovered: Choice | undefined; beneath: readonly Beneath[] }
+type Frame = { grid: Grid; side: Grid | undefined; line: string | undefined; isMenuOpen: boolean; hovered: Choice | undefined; beneath: readonly Beneath[] }
 
 function frameOf(surface: ClientSurface<State>, state: State): Frame {
-  const { act, line, isWorking, activeAt } = state.props
+  const { act: own, line, isWorking, activeAt, prop, omen } = state.props
   const now = Date.now()
+  // Pingo's own business comes before the scene's.
+  const act = omen && !isActing(own, now) && omen.at > (own?.at ?? 0) ? { kind: omen.kind === 'bolt' ? ('fright' as const) : ('done' as const), at: omen.at } : own
   const isDancing = state.danceAt > (act?.at ?? 0)
   return {
     grid: draw(
@@ -59,6 +67,7 @@ function frameOf(surface: ClientSurface<State>, state: State): Frame {
       surface.isMotionReduced,
       state.isHovered,
     ),
+    side: prop ? drawProp(prop, surface.isMotionReduced ? 0 : now) : undefined,
     line: line && line.at !== state.hushed && now - line.at < (line.ms ?? (line.text.length > LONG_LINE ? LONG_LINE_MS : LINE_MS)) ? line.text : undefined,
     isMenuOpen: isOpen(state),
     hovered: state.hovered,
@@ -153,8 +162,11 @@ export default function Pet(props: PetProps, surface: ClientSurface<State>): Ren
   }
   const frame = frameOf(surface, state)
   state.shown = JSON.stringify(frame)
-  const { grid, line, isMenuOpen } = frame
-  const sprite = grid.slice(line || isMenuOpen ? HEADROOM - 1 : 0)
+  const { grid, side, line, isMenuOpen } = frame
+  const full = side
+    ? grid.map((row, y) => [...(side[y - HEADROOM] ?? Array<Cell>(PROP_COLUMNS).fill(undefined)), ...row])
+    : grid
+  const sprite = full.slice(line || isMenuOpen ? HEADROOM - 1 : 0)
 
   const rows = sprite.map(row => {
     const runs: { text: string; cell: Cell }[] = []

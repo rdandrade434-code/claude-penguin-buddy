@@ -18,8 +18,10 @@ const HAT_WHITE = 'text'
 const LEFT = 1
 const NAP_AFTER = 5 * 60_000
 const IDLE_CYCLE = 24_000
-const ACT_MS: Record<Act, number> = { wave: 2800, done: 1800, error: 2400, dance: 4000, sing: 5000 }
+const ACT_MS: Record<Act, number> = { wave: 2800, done: 1800, error: 2400, dance: 4000, sing: 5000, fright: 1600 }
 const PET_MS = 1400
+
+export const isActing = (act: { kind: Act; at: number } | null, now: number) => act !== null && now - act.at < ACT_MS[act.kind]
 
 type Flipper = 'down' | 'up' | 'high'
 type Pose = {
@@ -153,6 +155,10 @@ function perform(grid: Grid, now: number, { isWorking, act, petAt, activeAt }: S
     fly(grid, burst(petted, 5, 110), '♥', 'error', 900, Math.floor(petAt) % 97)
     const isUp = Math.floor(petted / 200) % 2 === 0
     return { eye: '^', isUp, right: isUp ? 'up' : 'down', left: isUp ? 'up' : 'down' }
+  }
+  if (kind === 'fright') {
+    put(grid, 6, HEADROOM - 2, '!', 'error', true)
+    return { eye: 'O', beak: 'o', right: 'high', left: 'high', isUp: since < 300, step: Math.floor(since / 120) % 2 ? 1 : 0 }
   }
   if (kind === 'error') {
     if (since < 400) {

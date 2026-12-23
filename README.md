@@ -100,6 +100,12 @@ Los límites son las constantes al principio de `hooks/advisor.ts`.
 
 Cada chiste combina al azar un tema (oficina, café, memes, brainrot, TikTok, historia, cultura mexicana…) y un formato (haiku, titular, consejo pésimo, reseña de una estrella…), de 35 palabras como máximo. Recuerda los últimos 10 para no repetirse. Los stats cuentan: `SARCASMO` marca el tono, y con más `PESCADO`, `TORPEZA` o `DEBUGGING`, o menos `PACIENCIA`, esos rasgos salen más seguido.
 
+## Con el mod scene
+
+Si también tienes instalado el mod `scene` (paisajes detrás del chat), Pingo se pone a tono: saca un paraguas si llueve, invita a un amigo si nieva, cuida una maceta con la jacaranda, sigue a una mariposa, prende una vela o guarda una luciérnaga en un frasco. También se asusta con los rayos, festeja los commits y comenta cuando pasa un visitante raro.
+
+Se apaga con `/scene pingo off`. Sin ese mod, Pingo funciona igual que siempre. Nada de esto gasta tokens.
+
 ## Tokens y privacidad
 
 - **Gratis**: ninguna llamada al modelo; nada sale de tu equipo.
